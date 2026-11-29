@@ -789,35 +789,36 @@ same tool results as before, except with `excludeResponse` (see below).
 
 - **File browser**, for `list-folder-files`: open folders, go back through the folder
   path, load more items and open files in the browser.
-- **Mail draft**, for `create-draft-email`, the reply, reply-all and forward drafts, and
-  their shared mailbox versions: the draft's subject, its recipients with every address
-  written out, and its body as the plain text Graph gives for it, which in practice writes
-  out link and image addresses. It has a Send button and a link to edit it in Outlook.
-  Ask for a draft to review a mail before it goes out; `send-mail` still sends straight away.
+- **Mail draft**, for `create-draft-email`, reply, reply-all and forward drafts and their
+  shared mailbox versions: review the saved subject, recipient addresses, plain-text body,
+  and attachment inventory (including inline attachments). The view shows names and
+  available metadata, not attachment contents.
 
-The views get their data through the host, which calls this server's tools again, so they
-need no network access of their own. A click on Send is the user's confirmation, so the
-view sends with `confirm: true`. The mail draft reads the draft itself when it opens, so it
-shows the draft as Graph has it rather than what the model's call returned. Before it sends,
-it reads the draft again: if the draft changed since it was shown, the view shows the new
-version and waits for another click. With `MS365_MCP_BODY_FORMAT=html` the view shows only
-Graph's 255-character preview of the body, and has no Send button.
+The views call existing tools through the host and need no network access of their own.
+The mail view reads the saved draft and lists its attachments in the selected mailbox and
+account. It follows continuation pages when pagination is enabled. A missing field, body
+excerpt (including with `MS365_MCP_BODY_FORMAT=html`), or incomplete attachment inventory
+is not treated as empty. Complete review and in-app Send need the matching draft-read,
+attachment-list, and draft-send tools to be available.
+
+The Send click supplies `confirm: true` only after re-reading the saved draft and its
+attachment inventory. If either changed, the view shows the new review and waits for
+another click. This is a freshness check, not an atomic conditional send. Direct mail tools
+and their confirmation requirements are unchanged.
+
+If the app cannot review the saved draft, use **Open in Outlook** when supported, or open
+Drafts in the mailbox named by the view. A shared mailbox link requires Outlook access to
+that mailbox. Manual Drafts instructions remain available while a read is pending.
 
 When the model passes `excludeResponse`, the tool's text answer is only `{"success":true}`,
 and the draft goes along as `structuredContent` for the view. The MCP Apps spec keeps
 `structuredContent` out of the model's context, but ChatGPT, and clients without MCP Apps
 that read it, give it to the model as well.
 
-A view only offers what this server registers. The Send button needs both
-`get-mail-message` and `send-draft-message` (for a shared mailbox,
-`get-shared-mailbox-message` and `send-shared-mailbox-draft`); when `--enabled-tools` or the
-allowed scopes leave one out, the mail draft has no Send button, and without the read tool
-it shows only the start of the body.
-
 - It has no effect with `--toon`, since the views read JSON results.
-- With `--discovery`, only tools published directly with `--eager-tools` show a view, and
-  the Send button needs its tools published too, e.g.
-  `--discovery --eager-tools create-draft-email,get-mail-message,send-draft-message`.
+- With `--discovery`, only tools published directly with `--eager-tools` show a view. To
+  review and send a saved draft, also publish its read, attachment list and Send tools, e.g.
+  `--discovery --eager-tools create-draft-email,get-mail-message,list-mail-attachments,send-draft-message`.
 
 ## CLI Options
 
@@ -889,7 +890,7 @@ When running as an MCP server, the following options can be used:
                   base64 JSON in a text block (see MS365_MCP_BLOB_OUTPUT below)
 --discovery       Dynamic tool discovery: loads tools on demand to reduce initial token usage (see "Dynamic Tool Discovery" above)
 --enable-mcp-apps (experimental) Show the interactive MCP Apps views, a OneDrive/SharePoint file browser
-                  and a mail draft view with a Send button, in hosts that support them (see "MCP Apps" above)
+                  and a mail draft review, in hosts that support them (see "MCP Apps" above)
 --public-url <url> Public base URL for OAuth when behind a reverse proxy (see Open WebUI section and docs/deployment.md)
 ```
 

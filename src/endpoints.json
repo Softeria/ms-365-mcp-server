@@ -131,7 +131,11 @@
     "appScopes": ["Mail.ReadWrite"],
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-shared-mailbox-message", "send": "send-shared-mailbox-draft" }
+      "tools": {
+        "get": "get-shared-mailbox-message",
+        "attachments": "list-shared-mailbox-attachments",
+        "send": "send-shared-mailbox-draft"
+      }
     }
   },
   {
@@ -190,7 +194,11 @@
     "llmTip": "Create a reply draft in a shared mailbox preserving thread metadata (conversationId, In-Reply-To, References). The 'user-id' is the shared mailbox email address (e.g. support@contoso.com). Does not send — use send-shared-mailbox-draft to send afterwards. Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400.",
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-shared-mailbox-message", "send": "send-shared-mailbox-draft" }
+      "tools": {
+        "get": "get-shared-mailbox-message",
+        "attachments": "list-shared-mailbox-attachments",
+        "send": "send-shared-mailbox-draft"
+      }
     }
   },
   {
@@ -203,7 +211,11 @@
     "llmTip": "Create a reply-all draft in a shared mailbox preserving thread metadata (conversationId, In-Reply-To, References). The 'user-id' is the shared mailbox email address. Does not send — use send-shared-mailbox-draft to send afterwards. Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400.",
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-shared-mailbox-message", "send": "send-shared-mailbox-draft" }
+      "tools": {
+        "get": "get-shared-mailbox-message",
+        "attachments": "list-shared-mailbox-attachments",
+        "send": "send-shared-mailbox-draft"
+      }
     }
   },
   {
@@ -216,7 +228,11 @@
     "llmTip": "Create a forward draft in a shared mailbox without sending. The 'user-id' is the shared mailbox email address. Does not send — use send-shared-mailbox-draft to send afterwards. Useful when the user wants to review before the forward goes out.",
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-shared-mailbox-message", "send": "send-shared-mailbox-draft" }
+      "tools": {
+        "get": "get-shared-mailbox-message",
+        "attachments": "list-shared-mailbox-attachments",
+        "send": "send-shared-mailbox-draft"
+      }
     }
   },
   {
@@ -268,6 +284,7 @@
     "pathPattern": "/users/{user-id}/messages/{message-id}/attachments",
     "method": "get",
     "toolName": "list-shared-mailbox-attachments",
+    "supportsDraftAttachmentInventory": true,
     "descriptionOverride": "List the attachments on a message in another user's mailbox or a shared mailbox. The user-id is the mailbox owner's ID or email address.",
     "presets": ["work"],
     "workScopes": ["Mail.Read.Shared"],
@@ -311,7 +328,11 @@
     "scopes": ["Mail.ReadWrite"],
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-mail-message", "send": "send-draft-message" }
+      "tools": {
+        "get": "get-mail-message",
+        "attachments": "list-mail-attachments",
+        "send": "send-draft-message"
+      }
     }
   },
   {
@@ -367,6 +388,7 @@
     "pathPattern": "/me/messages/{message-id}/attachments",
     "method": "get",
     "toolName": "list-mail-attachments",
+    "supportsDraftAttachmentInventory": true,
     "presets": ["mail", "outlook", "personal"],
     "scopes": ["Mail.Read"],
     "llmTip": "Lists attachments on a message: id, name, contentType, size, isInline. For document reading with --enable-attachment-urls in HTTP mode, prefer get-download-url and an external converter or downloader. For explicit bytes or without attachment URLs, call download-bytes. Both tools take target=/me/messages/{message-id}/attachments/{attachment-id}/$value (the /$value suffix returns raw bytes; the bare attachment URL embeds contentBytes in JSON which can truncate large files)."
@@ -411,7 +433,11 @@
     "llmTip": "Create a forward draft (does not send). Useful when user wants to review before sending.",
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-mail-message", "send": "send-draft-message" }
+      "tools": {
+        "get": "get-mail-message",
+        "attachments": "list-mail-attachments",
+        "send": "send-draft-message"
+      }
     }
   },
   {
@@ -423,7 +449,11 @@
     "llmTip": "Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-mail-message", "send": "send-draft-message" }
+      "tools": {
+        "get": "get-mail-message",
+        "attachments": "list-mail-attachments",
+        "send": "send-draft-message"
+      }
     }
   },
   {
@@ -435,7 +465,11 @@
     "llmTip": "Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
     "mcpApp": {
       "view": "mail-draft",
-      "tools": { "get": "get-mail-message", "send": "send-draft-message" }
+      "tools": {
+        "get": "get-mail-message",
+        "attachments": "list-mail-attachments",
+        "send": "send-draft-message"
+      }
     }
   },
   {

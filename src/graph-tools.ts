@@ -108,6 +108,7 @@ import {
 import { bodyParamSchemas, buildFixedBody, type BodyParamConfig } from './lib/body-params.js';
 import logger from './logger.js';
 import {
+  DRAFT_ATTACHMENT_FIELDS,
   mcpAppResultWithoutBody,
   mcpAppToolMeta,
   noteMcpAppTool,
@@ -146,6 +147,7 @@ interface EndpointConfig {
   returnDownloadUrl?: boolean;
   supportsTimezone?: boolean;
   supportsExpandExtendedProperties?: boolean;
+  supportsDraftAttachmentInventory?: boolean;
   llmTip?: string;
   // Replaces the Microsoft-supplied base description everywhere it is surfaced (tool
   // registration, BM25 discovery index, search-tools, get-tool-schema). Use when the
@@ -3715,6 +3717,10 @@ async function executeGraphTool(
     // expanded navigation property comes back in addition to the selected fields
     // (supportsExpandExtendedProperties adds one of its own just above).
     const requestedSelect = parseSelectFields(queryParams['$select']);
+    const draftAttachmentProjection =
+      config?.supportsDraftAttachmentInventory &&
+      queryParams['$select'] === DRAFT_ATTACHMENT_FIELDS &&
+      queryParams['$expand'] === undefined;
     // Keyed on the Graph path, not the tool name: every tool that reaches the users
     // surface has to be covered, not just list-users.
     const enforcement = userFields === undefined ? 'none' : userFieldEnforcement(path);
@@ -3898,6 +3904,32 @@ async function executeGraphTool(
       return filtered;
     };
     const applyProjection = (body: unknown): unknown => {
+      // The draft inventory never needs file contents, even if Graph ignores $select
+      // or returns an item with none of the requested metadata.
+      if (draftAttachmentProjection) {
+        if (!isPlainObject(body) || !Array.isArray(body.value)) return {};
+        const envelope = ['@odata.nextLink', '@odata.count', 'incomplete', 'truncated'];
+        const fields = [...requestedSelect, '@odata.type'];
+        return {
+          ...Object.fromEntries(
+            envelope.filter((key) => Object.hasOwn(body, key)).map((key) => [key, body[key]])
+          ),
+          value: body.value.map((item) =>
+            isPlainObject(item)
+              ? Object.fromEntries(
+                  fields
+                    .filter(
+                      (key) =>
+                        Object.hasOwn(item, key) &&
+                        (item[key] === null ||
+                          ['string', 'number', 'boolean'].includes(typeof item[key]))
+                    )
+                    .map((key) => [key, item[key]])
+                )
+              : null
+          ),
+        };
+      }
       // Binary, raw-text and ack payloads are wrapped in an envelope of this server's
       // own making. Projecting one strips every key and hands back {}, losing the
       // transcript or file outright.
@@ -3918,6 +3950,15 @@ async function executeGraphTool(
       return projectSelectedFields(body, keepFields, isUserFieldBoundary);
     };
 
+    function invalidDraftAttachmentPage(body: Record<string, unknown>): boolean {
+      const cursor = body['@odata.nextLink'];
+      return Boolean(
+        body.truncated ||
+        body.incomplete ||
+        (Object.hasOwn(body, '@odata.nextLink') && (typeof cursor !== 'string' || !cursor))
+      );
+    }
+
     if (mergePages && response?.content?.[0]?.text) {
       type ODataPage = {
         value?: unknown[];
@@ -3936,6 +3977,9 @@ async function executeGraphTool(
         if (Array.isArray(firstValue)) {
           let allItems: unknown[] = firstValue;
           let nextLink = combinedResponse['@odata.nextLink'];
+          if (draftAttachmentProjection && invalidDraftAttachmentPage(combinedResponse)) {
+            combinedResponse.incomplete = true;
+          }
           let pageCount = 1;
           // Page one's bytes, to be added to as pages arrive. Undefined stays
           // undefined rather than becoming 0: an unknown total must not read as
@@ -3960,7 +4004,15 @@ async function executeGraphTool(
             const url = new URL(nextLink);
             // nextLink is absolute and version-qualified (/v1.0/... or /beta/...). Strip the
             // version segment so performRequest can re-apply the request's own apiVersion.
-            const nextPath = url.pathname.replace(/^\/(v1\.0|beta)/, '') + url.search;
+            const nextEndpoint = url.pathname.replace(/^\/(v1\.0|beta)/, '');
+            if (draftAttachmentProjection) {
+              // Stay on this draft's list route and keep the projection on every page.
+              const sameList = (route: string) =>
+                JSON.stringify(route.split('/').map(decodeURIComponent));
+              if (sameList(nextEndpoint) !== sameList(path.split('?')[0])) break;
+              url.searchParams.set('$select', DRAFT_ATTACHMENT_FIELDS);
+            }
+            const nextPath = nextEndpoint + url.search;
             const nextOptions = { ...options };
 
             const nextResponse = await graphClient.graphRequest(nextPath, nextOptions);
@@ -3975,7 +4027,13 @@ async function executeGraphTool(
               // clear nextLink and stamp the short list as complete, so stop here and
               // leave nextLink set: result_has_more then reports the read as incomplete,
               // and this page's bytes stay out of the total.
-              if (!Array.isArray(nextJsonResponse.value)) {
+              if (
+                !Array.isArray(nextJsonResponse.value) ||
+                (draftAttachmentProjection &&
+                  (invalidDraftAttachmentPage(nextJsonResponse) ||
+                    (nextResponse._meta?.http_status !== undefined &&
+                      nextResponse._meta.http_status !== 200)))
+              ) {
                 logger.warn(
                   `Pagination stopped at page ${pageCount + 1}: response was not a collection`
                 );
@@ -4413,7 +4471,18 @@ function registerGraphToolWithMcp(
       return executeGraphTool(tool, endpointConfig, graphClient, params, authManager, userFields);
     }
   );
-  if (options.mcpApps) noteMcpAppTool(server, tool.alias, appMeta ? appBinding : undefined);
+  if (options.mcpApps) {
+    const schema = fit?.paramSchema ?? paramSchema;
+    const inventory =
+      endpointConfig?.supportsDraftAttachmentInventory &&
+      schema.select?.safeParse(DRAFT_ATTACHMENT_FIELDS.split(',')).success;
+    noteMcpAppTool(
+      server,
+      tool.alias,
+      appMeta ? appBinding : undefined,
+      inventory ? schema.fetchAllPages?.safeParse(true).success === true : undefined
+    );
+  }
   return fit;
 }
 

@@ -3,43 +3,39 @@
 (() => {
   'use strict';
 
-  // Long enough for an approval prompt in the host; each progress notification starts it over
+  // Long enough for an approval prompt in the host; progress restarts the timer.
   const CALL_TIMEOUT_MS = 10 * 60 * 1000;
-  // Bidi controls and marks can make text read in another order than it is sent: one
-  // address like another, or the digit groups of an account number swapped
   const BIDI = /[\u061C\u200E\u200F\u202A-\u202E\u2066-\u2069]/g;
+  const RECIPIENTS = {
+    toRecipients: 'To',
+    ccRecipients: 'Cc',
+    bccRecipients: 'Bcc',
+    replyTo: 'Reply to',
+  };
 
   let config = {};
   try {
     config = JSON.parse(document.getElementById('mcp-app-config').textContent) || {};
   } catch {
-    // Unfilled placeholder: the view can still show the draft, just not send it
+    // Unfilled placeholder: the view can still show the creation result.
   }
-  // Role -> tool name, and only for tools this server has registered
   const tools = isObject(config.tools) ? config.tools : {};
+  const inventory = config.attachmentInventory;
+  const shared = (str(config.toolName) || '').startsWith('create-shared-mailbox-');
 
   const els = {
     subject: document.getElementById('subject'),
     fields: document.getElementById('fields'),
     body: document.getElementById('body'),
+    bodyLabel: document.getElementById('body-label'),
+    attachments: document.getElementById('attachments'),
+    manual: document.getElementById('manual'),
     send: document.getElementById('send'),
     open: document.getElementById('open'),
     status: document.getElementById('status'),
   };
 
-  const state = {
-    // Arguments of the tool call that created the draft
-    input: undefined,
-    draft: undefined,
-    // Whether the draft shown is one the view read itself
-    read: false,
-    reading: false,
-    sending: false,
-    sent: false,
-    error: undefined,
-    notice: undefined,
-  };
-
+  const state = {};
   const bridge = createMcpAppBridge({
     name: 'ms-365-mail-draft',
     onToolInput(args) {
@@ -51,6 +47,7 @@
         if (!isObject(draft) || !str(draft.id)) {
           throw new Error('The result does not include the draft, so it is not shown here.');
         }
+        if (draft.isDraft === false) throw new Error('This message is no longer a draft.');
         state.draft = draft;
       } catch (error) {
         state.error = error.message;
@@ -75,87 +72,206 @@
   els.send.addEventListener('click', send);
   els.open.addEventListener('click', openInOutlook);
 
-  // The view shows the draft as it reads it itself, not the result that opened it: a select in
-  // the model's call can leave fields out of that, and only a read gets Graph's text of the body
+  // For replies/forwards, the input's messageId is the original mail, not the saved draft.
+  function mailboxArgs() {
+    const input = state.input || {};
+    const userId = str(input.userId) || str(input['user-id']);
+    const account = str(input.account);
+    return { messageId: state.draft.id, ...(userId && { userId }), ...(account && { account }) };
+  }
+
+  function canRead() {
+    return Boolean(
+      state.input &&
+      (!shared || mailboxArgs().userId) &&
+      bridge.capabilities.serverTools &&
+      str(tools.get)
+    );
+  }
+
   async function readOnOpen() {
-    if (!state.draft || state.read || state.reading || !canRead()) return;
-    state.reading = true;
+    if (!state.draft || state.readStarted || !canRead()) return;
+    state.readStarted = true;
+    state.busy = 'Reading the draft...';
     render();
+    await refresh();
+    state.busy = undefined;
+    render();
+  }
+
+  async function call(role, args) {
+    return bridge.callTool(tools[role], args, { timeout: CALL_TIMEOUT_MS });
+  }
+
+  // A changed or failed read invalidates the old review before we evaluate it again.
+  async function refresh() {
+    const args = mailboxArgs();
+    state.review = undefined;
+    state.attachments = undefined;
+    state.attachmentIssue = undefined;
+    state.read = false;
+    state.error = undefined;
     try {
-      const current = await readDraft();
-      if (current.isDraft === false) throw new Error('This draft has already been sent.');
+      const result = await call('get', args);
+      const current = bridge.readToolResult(result, 'Reading the draft failed.');
+      if (!isObject(current) || current.id !== args.messageId) {
+        throw new Error('This result is not the draft.');
+      }
+      if (current.isDraft === false) {
+        state.draft = undefined;
+        throw new Error('This message is no longer a draft.');
+      }
+      if (incomplete(result, current)) throw new Error('The saved draft read is incomplete.');
       state.draft = current;
       state.read = true;
     } catch (error) {
-      state.error = (error && error.message) || String(error);
+      state.error = error.message;
+      return;
     }
-    state.reading = false;
+
+    if (!str(tools.attachments) || !Array.isArray(inventory?.select)) return;
+    state.busy = 'Reading attachments...';
     render();
+    try {
+      const result = await call('attachments', {
+        ...args,
+        select: inventory.select,
+        ...(inventory.fetchAllPages && { fetchAllPages: true }),
+      });
+      const data = bridge.readToolResult(result, 'Reading attachments failed.');
+      if (!isObject(data) || !Array.isArray(data.value)) throw new Error('inventory unavailable');
+      // The body tells a whole list from a partial one. Not every host passes _meta on to a
+      // view, so its count is only checked when it is there.
+      const count = result._meta?.result_count;
+      if (
+        incomplete(result, data) ||
+        Object.hasOwn(data, '@odata.nextLink') ||
+        (count !== undefined && count !== data.value.length) ||
+        (Object.hasOwn(data, '@odata.count') && data['@odata.count'] !== data.value.length)
+      ) {
+        state.attachmentIssue = 'Attachment inventory incomplete.';
+        return;
+      }
+      const items = data.value.map(attachmentMetadata);
+      if (
+        new Set(items.map((item) => item.id)).size !== items.length ||
+        (!items.some((item) => !item.isInline) && state.draft.hasAttachments === true)
+      ) {
+        state.attachmentIssue = 'Attachment inventory incomplete.';
+        return;
+      }
+      state.attachments = items;
+      state.review = reviewKey(state.draft, items);
+    } catch {
+      state.attachmentIssue = 'Attachment inventory unavailable.';
+    }
+  }
+
+  function incomplete(result, data) {
+    const meta = result._meta;
+    return Boolean(
+      data.truncated ||
+      data.incomplete ||
+      meta?.truncated ||
+      meta?.incomplete ||
+      (meta?.http_status !== undefined && meta.http_status !== 200) ||
+      (meta?.result_has_more !== undefined && meta.result_has_more !== false)
+    );
+  }
+
+  function attachmentMetadata(item) {
+    if (
+      !isObject(item) ||
+      !str(item.id) ||
+      !clean(item.name) ||
+      typeof item.isInline !== 'boolean'
+    ) {
+      throw new Error('Attachment metadata is missing.');
+    }
+    const { id, name, isInline, size, contentType, lastModifiedDateTime } = item;
+    const type = item['@odata.type'];
+    if (
+      (size != null && (!Number.isSafeInteger(size) || size < 0)) ||
+      [contentType, lastModifiedDateTime, type].some(
+        (value) => value != null && typeof value !== 'string'
+      )
+    )
+      throw new Error('Attachment metadata is invalid.');
+    return { id, name, isInline, size, contentType, lastModifiedDateTime, type };
+  }
+
+  function reviewKey(draft, items) {
+    if (
+      draft.isDraft !== true ||
+      !str(draft.changeKey) ||
+      typeof draft.subject !== 'string' ||
+      !wholeBody(draft) ||
+      Object.keys(RECIPIENTS).some((key) => !recipientList(draft[key])) ||
+      (draft.from != null && !clean(draft.from?.emailAddress?.address))
+    )
+      return undefined;
+    const from = draft.from?.emailAddress;
+    const recipients = Object.keys(RECIPIENTS).map((key) =>
+      draft[key].map(({ emailAddress }) => [emailAddress.address, emailAddress.name])
+    );
+    // Graph may return the same attachments in a different order or split across pages.
+    const sorted = [...items].sort((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
+    return JSON.stringify([
+      draft.id,
+      draft.changeKey,
+      draft.subject,
+      draft.body.content,
+      from?.address,
+      from?.name,
+      recipients,
+      sorted,
+    ]);
   }
 
   async function send() {
     if (!canSend()) return;
-    state.sending = true;
-    state.error = undefined;
+    const reviewed = state.review;
     state.notice = undefined;
+    state.error = undefined;
+    state.openFailed = false;
+    state.busy = 'Rechecking the draft...';
     render();
-    try {
-      // The click approves what the user saw, so the draft is read again first. When it
-      // changed since (the model edited it, or an old view is shown again), or the view had
-      // not read it yet, that version is shown instead and sending takes another click.
-      const current = await readDraft();
-      if (current.isDraft === false) throw new Error('This draft has already been sent.');
-      if (
-        !state.read ||
-        !str(state.draft.changeKey) ||
-        current.changeKey !== state.draft.changeKey
-      ) {
-        state.notice = state.read
-          ? 'The draft changed since it was shown. Check it and press Send again.'
-          : 'Here is the whole draft. Check it and press Send again.';
-        state.draft = current;
-        state.read = true;
-      } else if (hasRecipients(current)) {
-        // confirm is the click itself, the user's approval that the confirm gate asks for
-        const result = await bridge.callTool(tools.send, mailboxArgs({ confirm: true }), {
-          timeout: CALL_TIMEOUT_MS,
-        });
+    await refresh();
+    // A draft that reads fine was not sent. One that cannot be read after a failed Send
+    // most likely was: it leaves Drafts, and its id with it.
+    if (state.read) state.sendFailed = false;
+    else if (state.sendFailed && state.error) {
+      state.error = sentence(state.error) + ' If the earlier Send went out, it is in Sent Items.';
+    }
+    if (state.review && state.review !== reviewed) {
+      // Nothing goes out on the click that first shows a review: after an edit, or when the
+      // read before it failed
+      state.notice = reviewed
+        ? 'The draft or its attachments changed. Review them and press Send again.'
+        : 'Here is the saved draft. Review it and press Send again.';
+    } else if (state.review && hasRecipients(state.draft)) {
+      // The click is the confirmation. The freshness check and Send are separate calls.
+      state.busy = 'Sending...';
+      state.sending = true;
+      render();
+      try {
+        const result = await call('send', { ...mailboxArgs(), confirm: true });
+        if (!Array.isArray(result?.content)) throw new Error('The host returned no Send result.');
         const error = bridge.toolError(result, 'Sending failed.');
         if (error) throw new Error(error);
         state.sent = true;
         tellModel();
+      } catch (error) {
+        // The view cannot tell a refusal from a Send that went out without an answer coming
+        // back, so every failure says to look first. The next click reads the draft again
+        // before it sends.
+        state.sendFailed = true;
+        state.error = sentence(error.message) + ' Check Sent Items in Outlook before trying again.';
       }
-    } catch (error) {
-      state.error =
-        error && error.name === 'TimeoutError'
-          ? 'No answer from the host. Check Sent Items before you try again.'
-          : (error && error.message) || String(error);
+      state.sending = false;
     }
-    state.sending = false;
+    state.busy = undefined;
     render();
-  }
-
-  async function readDraft() {
-    const result = await bridge.callTool(tools.get, mailboxArgs({}), {
-      timeout: CALL_TIMEOUT_MS,
-    });
-    const draft = bridge.readToolResult(result, 'Reading the draft failed.');
-    if (!isObject(draft) || draft.id !== state.draft.id) {
-      throw new Error('This result is not the draft.');
-    }
-    return draft;
-  }
-
-  // The draft's own id, in the mailbox it was created in: for a reply or forward draft, the
-  // input's messageId is the mail it answers
-  function mailboxArgs(extra) {
-    const input = state.input || {};
-    const args = Object.assign({ messageId: state.draft.id }, extra);
-    const userId = str(input.userId) || str(input['user-id']);
-    if (userId) args.userId = userId;
-    const account = str(input.account);
-    if (account) args.account = account;
-    return args;
   }
 
   // So the model does not offer to send it again. No subject: a reply's comes from outside.
@@ -170,62 +286,160 @@
       .catch(() => {});
   }
 
+  // Hidden until the view's own read of the draft is in, and while a Send is out. After a
+  // read that failed, the link from the creation result still opens the draft.
+  function canOpenDraft() {
+    const draft = state.draft;
+    return Boolean(
+      draft &&
+      !state.sent &&
+      !state.sending &&
+      (state.read || !state.busy) &&
+      bridge.capabilities.openLinks &&
+      httpsUrl(draft.webLink)
+    );
+  }
+
   async function openInOutlook() {
-    const url = webLink(state.draft);
-    if (!url) return;
+    if (!canOpenDraft()) return;
+    state.openFailed = false;
     try {
-      const result = await bridge.openLink(url);
+      const result = await bridge.openLink(httpsUrl(state.draft.webLink));
       if (result && result.isError) throw new Error('The host did not open the link.');
-    } catch (error) {
-      state.error = error.message || 'The host did not open the link.';
-      render();
+    } catch {
+      state.openFailed = true;
     }
+    render();
   }
 
   function render() {
     const draft = state.draft;
-    if (draft) {
-      els.subject.textContent = clean(draft.subject) || '(no subject)';
-      els.fields.replaceChildren(...fields(draft));
-      const body = bodyText(draft);
-      els.body.textContent = body;
-      els.body.hidden = !body;
-    }
-    const openable = Boolean(draft && !state.sent && webLink(draft) && canOpenLinks());
-    els.send.hidden = !sendable();
+    els.subject.hidden = !draft;
+    els.subject.textContent = draft ? availableSubject(draft) : '';
+    els.fields.replaceChildren(...(draft ? fields(draft) : []));
+    const body = draft ? bodyText(draft) : '';
+    els.body.textContent = body;
+    els.body.hidden = !body;
+    els.bodyLabel.hidden = !draft || (wholeBody(draft) && Boolean(body));
+    els.bodyLabel.textContent = !draft
+      ? ''
+      : wholeBody(draft)
+        ? 'Body: (empty)'
+        : typeof draft.bodyPreview === 'string'
+          ? 'Body excerpt (full body unavailable here)'
+          : 'Body unavailable';
+    renderAttachments(draft && !state.sent);
+
+    els.send.hidden = !draft || state.sent || !str(tools.send) || !bridge.capabilities.serverTools;
     els.send.disabled = !canSend();
+    const openable = canOpenDraft();
     els.open.hidden = !openable;
+    els.manual.hidden = !draft || state.sent || (openable && !state.openFailed);
+    if (draft) {
+      const { userId, account } = mailboxArgs();
+      const selectedAccount = clean(account);
+      const mailbox = clean(userId) || selectedAccount;
+      els.manual.textContent = mailbox
+        ? 'In Outlook, open Drafts in ' +
+          mailbox +
+          (clean(userId) && selectedAccount ? ' using ' + selectedAccount : '') +
+          '.'
+        : 'In Outlook, open Drafts in the mailbox where it was created.';
+    }
+
     if (state.error) setStatus(state.error, true);
     else if (!draft) setStatus('Loading...', false);
     else if (state.sent) setStatus('Sent.', false);
-    else if (state.sending) setStatus('Sending...', false);
-    else if (state.reading) setStatus('Reading the draft...', false);
-    else if (!sendable()) {
+    else if (state.busy) setStatus(state.busy, false);
+    else if (state.openFailed) setStatus('Could not open the draft in Outlook.', true);
+    else if (!state.read)
+      setStatus('Saved draft unavailable. Showing the creation result only.', false);
+    else if (!state.review)
       setStatus(
-        openable
-          ? 'To send it, open it in Outlook or ask in the chat.'
-          : 'Ask in the chat to send it.',
+        canSend()
+          ? 'Complete review unavailable. Press Send to check again, or review and send in Outlook.'
+          : 'Complete review unavailable. Review and send in Outlook.',
         false
       );
-    } else if (!hasRecipients(draft)) setStatus('This draft has no recipients yet.', false);
+    else if (!hasRecipients(draft)) setStatus('This draft has no recipients yet.', false);
     else if (state.notice) setStatus(state.notice, false);
+    else if (!str(tools.send)) setStatus('In-app Send unavailable. Send in Outlook.', false);
     else setStatus('', false);
+  }
+
+  function renderAttachments(show) {
+    els.attachments.hidden = !show;
+    const items = state.attachments;
+    const summary = !items
+      ? state.attachmentIssue ||
+        (state.busy ? 'Attachment inventory pending.' : 'Attachment inventory unavailable.')
+      : items.length
+        ? 'Attachments (' + items.length + ')'
+        : 'Attachments: none';
+    els.attachments.replaceChildren(span('label', summary));
+    if (!items?.length) return;
+    const list = document.createElement('ul');
+    list.replaceChildren(
+      ...items.map(({ name, isInline, size, contentType }) => {
+        const li = document.createElement('li');
+        const details = [
+          isInline ? 'inline' : 'not inline',
+          clean(contentType),
+          size != null ? size + ' bytes' : undefined,
+        ];
+        li.textContent = clean(name) + ' (' + details.filter(Boolean).join(', ') + ')';
+        return li;
+      })
+    );
+    els.attachments.replaceChildren(span('label', summary), list);
+  }
+
+  function availableSubject(draft) {
+    return typeof draft.subject === 'string'
+      ? clean(draft.subject) || '(no subject)'
+      : 'Subject unavailable';
   }
 
   function fields(draft) {
     const rows = [];
     const from = recipientText(draft.from);
     if (from) rows.push(...field('From', from));
-    rows.push(...field('To', recipientsText(draft.toRecipients) || 'Nobody yet'));
-    const cc = recipientsText(draft.ccRecipients);
-    if (cc) rows.push(...field('Cc', cc));
-    const bcc = recipientsText(draft.bccRecipients);
-    if (bcc) rows.push(...field('Bcc', bcc));
-    // A draft can send the answers to someone else
-    const replyTo = recipientsText(draft.replyTo);
-    if (replyTo) rows.push(...field('Reply to', replyTo));
-    if (draft.hasAttachments === true) rows.push(...field('Attachments', 'Yes'));
+    for (const [key, label] of Object.entries(RECIPIENTS)) {
+      const list = draft[key];
+      if (!recipientList(list)) rows.push(...field(label, 'Unavailable'));
+      else if (list.length || key === 'toRecipients')
+        rows.push(...field(label, recipientsText(list) || 'Nobody yet'));
+    }
+    if (draft.isDraft !== true || !str(draft.changeKey))
+      rows.push(...field('Saved draft revision', 'Unavailable'));
     return rows;
+  }
+
+  function recipientList(list) {
+    return Array.isArray(list) && list.every((item) => clean(item?.emailAddress?.address));
+  }
+
+  function hasRecipients(draft) {
+    return ['toRecipients', 'ccRecipients', 'bccRecipients'].some((key) => draft[key].length > 0);
+  }
+
+  // A click reads the draft and its attachments again before anything is sent, so it also
+  // retries a read that failed and picks up a later edit: the model may add recipients after
+  // the view opened. Once a read shows an HTML body, no click can complete the review.
+  function canSend() {
+    return Boolean(
+      state.draft &&
+      !state.sent &&
+      !state.busy &&
+      canReview() &&
+      (!state.read || wholeBody(state.draft))
+    );
+  }
+
+  function canReview() {
+    return Boolean(
+      canRead() && str(tools.attachments) && Array.isArray(inventory?.select) && str(tools.send)
+    );
   }
 
   function field(label, value) {
@@ -246,16 +460,6 @@
 
   function recipientsText(list) {
     return Array.isArray(list) ? list.map(recipientText).filter(Boolean).join(', ') : '';
-  }
-
-  function hasRecipients(draft) {
-    return ['toRecipients', 'ccRecipients', 'bccRecipients'].some(
-      (key) =>
-        Array.isArray(draft[key]) &&
-        draft[key].some(
-          (r) => isObject(r) && isObject(r.emailAddress) && clean(r.emailAddress.address)
-        )
-    );
   }
 
   // Bidi controls can make one address read like another, so they never reach the view
@@ -279,35 +483,6 @@
     return text.replace(BIDI, '').trim();
   }
 
-  function webLink(draft) {
-    return draft ? httpsUrl(draft.webLink) : undefined;
-  }
-
-  // Send needs both tools, and once the view has read the draft, all of its body as text
-  function sendable() {
-    return Boolean(
-      state.draft && !state.sent && canCall() && (!state.read || wholeBody(state.draft))
-    );
-  }
-
-  // Without recipients a click still reads the draft again: the model may add them later
-  function canSend() {
-    return sendable() && !state.sending && !state.reading;
-  }
-
-  function canRead() {
-    return Boolean(bridge.capabilities.serverTools && str(tools.get));
-  }
-
-  // Sending needs both: the draft is read again right before it is sent
-  function canCall() {
-    return canRead() && Boolean(str(tools.send));
-  }
-
-  function canOpenLinks() {
-    return Boolean(bridge.capabilities.openLinks);
-  }
-
   function span(className, text) {
     const el = document.createElement('span');
     el.className = className;
@@ -327,6 +502,10 @@
 
   function str(value) {
     return typeof value === 'string' && value ? value : undefined;
+  }
+
+  function sentence(text) {
+    return /[.!?]$/.test(text) ? text : text + '.';
   }
 
   function httpsUrl(value) {

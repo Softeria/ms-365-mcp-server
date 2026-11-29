@@ -61,17 +61,15 @@
         border: 1px solid var(--color-border-tertiary, rgba(127, 127, 127, 0.25));
         border-radius: var(--border-radius-sm, 4px);
       }
+      #attachments,
+      #manual {
+        margin-top: 8px;
+        overflow-wrap: anywhere;
+      }
       .actions {
         display: flex;
         gap: 8px;
         margin-top: 8px;
-      }
-      .primary {
-        border: 1px solid transparent;
-        background: var(--color-text-primary, CanvasText);
-        color: var(--color-background-primary, Canvas);
-        padding: 4px 16px;
-        font-weight: var(--font-weight-semibold, 600);
       }
       .tool {
         border: 1px solid var(--color-border-secondary, rgba(127, 127, 127, 0.4));
@@ -88,11 +86,15 @@
     </style>
   </head>
   <body>
-    <h1 id="subject">Mail draft</h1>
+    <h1>Mail draft</h1>
+    <p id="subject" hidden></p>
     <div id="fields" class="fields"></div>
+    <p id="body-label" hidden></p>
     <div id="body" hidden></div>
+    <div id="attachments" hidden></div>
+    <p id="manual" hidden></p>
     <div class="actions">
-      <button id="send" class="primary" type="button" hidden>Send</button>
+      <button id="send" class="tool" type="button" hidden disabled>Send</button>
       <button id="open" class="tool" type="button" hidden>Open in Outlook</button>
     </div>
     <p id="status" role="status">Loading...</p>
@@ -100,10 +102,10 @@
       __MCP_APP_CONFIG__
     </script>
     <script>
-      __MCP_APP_BRIDGE__
+      __MCP_APP_BRIDGE__;
     </script>
     <script>
-      __MCP_APP_SCRIPT__
+      __MCP_APP_SCRIPT__;
     </script>
   </body>
 </html>

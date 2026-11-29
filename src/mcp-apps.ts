@@ -80,7 +80,11 @@ function fill(page: string, placeholder: string, content: string): string {
   return page.replace(placeholder, () => content);
 }
 
+// Only expose the draft attachment role when this exact metadata projection is accepted.
+export const DRAFT_ATTACHMENT_FIELDS = 'id,name,isInline,contentType,size,lastModifiedDateTime';
+
 interface ServerApps {
+  attachmentPaging: Map<string, boolean>;
   // Graph tools registered on this server: a view's roles only reach these
   tools: Set<string>;
   // The tools that point at a view
@@ -127,13 +131,19 @@ export function mcpAppResultWithoutBody(result: CallToolResult): CallToolResult 
 }
 
 /** Notes a Graph tool registered on this server, with the view it points at, if any. */
-export function noteMcpAppTool(server: McpServer, toolName: string, binding?: McpAppBinding): void {
+export function noteMcpAppTool(
+  server: McpServer,
+  toolName: string,
+  binding?: McpAppBinding,
+  attachmentPaging?: boolean
+): void {
   let apps = servers.get(server);
   if (!apps) {
-    apps = { tools: new Set(), bindings: [] };
+    apps = { tools: new Set(), bindings: [], attachmentPaging: new Map() };
     servers.set(server, apps);
   }
   apps.tools.add(toolName);
+  if (attachmentPaging !== undefined) apps.attachmentPaging.set(toolName, attachmentPaging);
   if (binding) apps.bindings.push({ toolName, binding });
 }
 
@@ -151,9 +161,22 @@ export function registerMcpAppViews(server: McpServer): void {
     if (page instanceof Error) continue;
     const tools: Record<string, string> = {};
     for (const [role, name] of Object.entries(binding.tools ?? {})) {
-      if (apps.tools.has(name)) tools[role] = name;
+      if (binding.view === 'mail-draft' && role === 'attachments') {
+        if (apps.attachmentPaging.has(name)) tools[role] = name;
+      } else if (apps.tools.has(name)) tools[role] = name;
     }
-    const config = JSON.stringify({ toolName, tools }).replace(/</g, '\\u003c');
+    const config = JSON.stringify({
+      toolName,
+      tools,
+      ...(binding.view === 'mail-draft' && tools.attachments
+        ? {
+            attachmentInventory: {
+              select: DRAFT_ATTACHMENT_FIELDS.split(','),
+              fetchAllPages: apps.attachmentPaging.get(tools.attachments),
+            },
+          }
+        : {}),
+    }).replace(/</g, '\\u003c');
     const html = page.replace(CONFIG_PLACEHOLDER, () => config);
     const uri = mcpAppUri(binding.view, toolName);
     try {
