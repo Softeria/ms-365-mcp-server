@@ -131,17 +131,27 @@ describe('MCP Apps', () => {
     expect(pageConfig(page.text)).toEqual({ toolName: browser, tools: {} });
   });
 
-  it('gives the mail view only the tools that are registered too', async () => {
+  it('binds only registered draft review tools and leaves their metadata unchanged', async () => {
     const all = await connectTools({
       mcpApps: true,
-      enabledTools: '^(create-draft-email|get-mail-message|send-draft-message)$',
+      enabledTools:
+        '^(create-draft-email|get-mail-message|list-mail-attachments|send-draft-message)$',
     });
     expect(await servedConfig(all, 'mail-draft', 'create-draft-email')).toEqual({
       toolName: 'create-draft-email',
-      tools: { get: 'get-mail-message', send: 'send-draft-message' },
+      tools: {
+        get: 'get-mail-message',
+        attachments: 'list-mail-attachments',
+        send: 'send-draft-message',
+      },
+      attachmentInventory: {
+        select: ['id', 'name', 'isInline', 'contentType', 'size', 'lastModifiedDateTime'],
+        fetchAllPages: true,
+      },
     });
     expect(await toolMeta(all, 'send-draft-message')).toBeUndefined();
     expect(await toolMeta(all, 'get-mail-message')).toBeUndefined();
+    expect(await toolMeta(all, 'list-mail-attachments')).toBeUndefined();
 
     const noGet = await connectTools({
       mcpApps: true,
@@ -151,7 +161,6 @@ describe('MCP Apps', () => {
       send: 'send-draft-message',
     });
 
-    // A deployment that may draft but not send gets no Send button
     const draftsOnly = await connectTools({ mcpApps: true, enabledTools: '^create-draft-email$' });
     expect((await servedConfig(draftsOnly, 'mail-draft', 'create-draft-email')).tools).toEqual({});
   });
@@ -161,7 +170,7 @@ describe('MCP Apps', () => {
       mcpApps: true,
       orgMode: true,
       enabledTools:
-        '^(create-reply-draft|get-mail-message|send-draft-message|create-shared-mailbox-reply-draft|get-shared-mailbox-message|send-shared-mailbox-draft)$',
+        '^(create-reply-draft|get-mail-message|list-mail-attachments|send-draft-message|create-shared-mailbox-reply-draft|get-shared-mailbox-message|list-shared-mailbox-attachments|send-shared-mailbox-draft)$',
     });
     expect((await client.listResources()).resources.map((r) => r.uri).sort()).toEqual(
       [
@@ -171,11 +180,16 @@ describe('MCP Apps', () => {
     );
     expect((await servedConfig(client, 'mail-draft', 'create-reply-draft')).tools).toEqual({
       get: 'get-mail-message',
+      attachments: 'list-mail-attachments',
       send: 'send-draft-message',
     });
     expect(
       (await servedConfig(client, 'mail-draft', 'create-shared-mailbox-reply-draft')).tools
-    ).toEqual({ get: 'get-shared-mailbox-message', send: 'send-shared-mailbox-draft' });
+    ).toEqual({
+      get: 'get-shared-mailbox-message',
+      attachments: 'list-shared-mailbox-attachments',
+      send: 'send-shared-mailbox-draft',
+    });
   });
 
   it('registers no view when its tool is filtered out', async () => {
