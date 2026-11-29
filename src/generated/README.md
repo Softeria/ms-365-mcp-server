@@ -43,14 +43,16 @@ improvements should now be much easier to implement and maintain.
 
 To regenerate the client code (e.g., after API changes or to update the supported endpoints):
 
+```sh
+npm ci
+npm run generate
 ```
-node bin/generate-graph-client.mjs
-```
 
-This command does the following:
+Generation uses v1.0 and beta OpenAPI specs from the same pinned Microsoft Graph metadata commit.
+The raw specs are cached under `openapi/<metadata-commit>/` and verified against their pinned
+SHA-256 hashes; old unversioned files are ignored. To re-download the same pinned inputs, run
+`node bin/generate-graph-client.mjs --force`.
 
-1. Fetches/processes the OpenAPI spec
-2. Generates the TypeScript client with Zod validation
-3. Writes the v1.0 and beta clients to `client.ts` and `client-beta.ts`.
-
-No complex build scripts needed - the generation is handled by openapi-zod-client.
+The lockfile supplies `openapi-zod-client` and Prettier. Generation writes `client.ts` and
+`client-beta.ts` and refreshes the tracked `PRESETS.md`. To update the Graph specs, change the
+revision and both hashes in `bin/modules/download-openapi.mjs` together and review the outputs.

@@ -1,6 +1,16 @@
 import fs from 'fs';
 import path from 'path';
-import { execSync } from 'child_process';
+import { execFileSync } from 'child_process';
+import { fileURLToPath } from 'url';
+
+const projectRoot = fileURLToPath(new URL('../../', import.meta.url));
+
+function runLocalCli(name, args) {
+  const dir = path.join(projectRoot, 'node_modules', name);
+  const { bin } = JSON.parse(fs.readFileSync(path.join(dir, 'package.json'), 'utf8'));
+  const executable = typeof bin === 'string' ? bin : bin[name];
+  execFileSync(process.execPath, [path.join(dir, executable), ...args], { stdio: 'inherit' });
+}
 
 /**
  * Converts single-quoted `path:` strings that contain function-style OData segments with
@@ -48,12 +58,14 @@ export function generateMcpTools(openapiTrimmedFile, clientFilePath) {
       console.log(`Created directory: ${outputDir}`);
     }
 
-    execSync(
-      `npx -y openapi-zod-client "${openapiTrimmedFile}" -o "${clientFilePath}" --with-description --strict-objects --additional-props-default-value=false`,
-      {
-        stdio: 'inherit',
-      }
-    );
+    runLocalCli('openapi-zod-client', [
+      openapiTrimmedFile,
+      '-o',
+      clientFilePath,
+      '--with-description',
+      '--strict-objects',
+      '--additional-props-default-value=false',
+    ]);
 
     console.log(`Generated client code at: ${clientFilePath}`);
 
@@ -95,7 +107,7 @@ export function generateMcpTools(openapiTrimmedFile, clientFilePath) {
     // Format the generated client so `npm run generate` output is prettier-stable and
     // the format:check step in `npm run verify` passes deterministically across versions.
     console.log('Formatting generated client with Prettier...');
-    execSync(`npx prettier --write "${clientFilePath}"`, { stdio: 'inherit' });
+    runLocalCli('prettier', ['--write', clientFilePath]);
 
     return true;
   } catch (error) {

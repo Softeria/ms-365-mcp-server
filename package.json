@@ -69,6 +69,7 @@
     "@vitest/coverage-v8": "^4.1.8",
     "eslint": "^9.31.0",
     "globals": "^16.3.0",
+    "openapi-zod-client": "1.18.3",
     "prettier": "^3.5.3",
     "semantic-release": "^25.0.2",
     "tsup": "^8.5.0",
