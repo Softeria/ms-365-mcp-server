@@ -2,7 +2,11 @@
 
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { downloadGraphOpenAPI, BETA_OPENAPI_URL } from './modules/download-openapi.mjs';
+import {
+  downloadGraphOpenAPI,
+  GRAPH_METADATA_REVISION,
+  GRAPH_OPENAPI,
+} from './modules/download-openapi.mjs';
 import { generateMcpTools } from './modules/generate-mcp-tools.mjs';
 import { createAndSaveSimplifiedOpenAPI } from './modules/simplified-openapi.mjs';
 
@@ -10,6 +14,8 @@ const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const rootDir = path.resolve(__dirname, '..');
 const openapiDir = path.join(rootDir, 'openapi');
+// Raw specs from older revisions (including the original unpinned cache) are never used.
+const specCacheDir = path.join(openapiDir, GRAPH_METADATA_REVISION);
 const srcDir = path.join(rootDir, 'src');
 
 const endpointsFile = path.join(srcDir, 'endpoints.json');
@@ -21,15 +27,13 @@ const generatedDir = path.join(srcDir, 'generated');
 const targets = [
   {
     version: 'v1.0',
-    url: undefined, // download-openapi defaults to the v1.0 spec
-    specFile: path.join(openapiDir, 'openapi.yaml'),
+    specFile: path.join(specCacheDir, 'openapi.yaml'),
     trimmedFile: path.join(openapiDir, 'openapi-trimmed.yaml'),
     clientFile: path.join(generatedDir, 'client.ts'),
   },
   {
     version: 'beta',
-    url: BETA_OPENAPI_URL,
-    specFile: path.join(openapiDir, 'openapi-beta.yaml'),
+    specFile: path.join(specCacheDir, 'openapi-beta.yaml'),
     trimmedFile: path.join(openapiDir, 'openapi-trimmed-beta.yaml'),
     clientFile: path.join(generatedDir, 'client-beta.ts'),
   },
@@ -48,12 +52,11 @@ async function main() {
 
       console.log(`📥 Step 1: Downloading ${target.version} OpenAPI specification`);
       const downloaded = await downloadGraphOpenAPI(
-        openapiDir,
         target.specFile,
-        target.url,
+        GRAPH_OPENAPI[target.version],
         forceDownload
       );
-      console.log(downloaded ? '✅ Downloaded' : '⏭️ Download skipped (file exists)');
+      console.log(downloaded ? '✅ Downloaded' : '⏭️ Using verified cached specification');
 
       console.log('🔧 Step 2: Creating simplified OpenAPI specification');
       createAndSaveSimplifiedOpenAPI(
