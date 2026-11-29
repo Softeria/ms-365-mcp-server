@@ -151,7 +151,11 @@ export async function uploadAttachment(
   })) as UploadSessionResponse;
   if (!session?.uploadUrl) throw new Error('Upload session returned no uploadUrl');
 
-  await streamToSession(session.uploadUrl, size, source);
+  const last = await streamToSession(session.uploadUrl, size, source);
+  // Outlook uses 200 for intermediate ranges; only 201 creates the attachment.
+  if (last?.status !== 201) {
+    throw new Error(`Attachment upload session did not complete (HTTP ${last?.status ?? 'none'})`);
+  }
   return {};
 }
 
