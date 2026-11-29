@@ -215,30 +215,6 @@ function createMcpAppBridge(handlers) {
     return typeof value === 'object' && value !== null && !Array.isArray(value);
   }
 
-  // Graph message webLinks use an Outlook web item URL. Other hosts, clouds or URL
-  // formats get manual Outlook instructions instead of a link.
-  function outlookDraftUrl(value) {
-    if (!capabilities.openLinks || typeof value !== 'string') return undefined;
-    try {
-      const url = new URL(value);
-      if (
-        ![
-          'https://outlook.office365.com',
-          'https://outlook.office.com',
-          'https://outlook.live.com',
-        ].includes(url.origin) ||
-        url.username ||
-        url.password ||
-        url.pathname !== '/owa/' ||
-        !url.searchParams.get('ItemID')
-      )
-        return undefined;
-      return url.href;
-    } catch {
-      return undefined;
-    }
-  }
-
   request('ui/initialize', {
     appInfo: { name: (handlers && handlers.name) || 'ms-365-app', version: '1.0.0' },
     appCapabilities: {},
@@ -271,14 +247,6 @@ function createMcpAppBridge(handlers) {
       );
     },
     openLink(url) {
-      return request('ui/open-link', { url });
-    },
-    canOpenOutlookDraft(url) {
-      return Boolean(outlookDraftUrl(url));
-    },
-    async openOutlookDraft(value) {
-      const url = outlookDraftUrl(value);
-      if (!url) throw new Error('No supported Outlook draft link.');
       return request('ui/open-link', { url });
     },
     updateModelContext(text) {

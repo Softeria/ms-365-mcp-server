@@ -140,12 +140,13 @@
       });
       const data = bridge.readToolResult(result, 'Reading attachments failed.');
       if (!isObject(data) || !Array.isArray(data.value)) throw new Error('inventory unavailable');
-      const meta = result._meta;
+      // The body tells a whole list from a partial one. Not every host passes _meta on to a
+      // view, so its count is only checked when it is there.
+      const count = result._meta?.result_count;
       if (
         incomplete(result, data) ||
         Object.hasOwn(data, '@odata.nextLink') ||
-        meta?.result_has_more !== false ||
-        meta?.result_count !== data.value.length ||
+        (count !== undefined && count !== data.value.length) ||
         (Object.hasOwn(data, '@odata.count') && data['@odata.count'] !== data.value.length)
       ) {
         state.attachmentIssue = 'Attachment inventory incomplete.';
@@ -231,15 +232,27 @@
     if (!canSend()) return;
     const reviewed = state.review;
     state.notice = undefined;
+    state.error = undefined;
+    state.openFailed = false;
     state.busy = 'Rechecking the draft...';
     render();
     await refresh();
+    // A draft that reads fine was not sent. One that cannot be read after a failed Send
+    // most likely was: it leaves Drafts, and its id with it.
+    if (state.read) state.sendFailed = false;
+    else if (state.sendFailed && state.error) {
+      state.error = sentence(state.error) + ' If the earlier Send went out, it is in Sent Items.';
+    }
     if (state.review && state.review !== reviewed) {
-      state.notice = 'The draft or its attachments changed. Review them and press Send again.';
+      // Nothing goes out on the click that first shows a review: after an edit, or when the
+      // read before it failed
+      state.notice = reviewed
+        ? 'The draft or its attachments changed. Review them and press Send again.'
+        : 'Here is the saved draft. Review it and press Send again.';
     } else if (state.review && hasRecipients(state.draft)) {
       // The click is the confirmation. The freshness check and Send are separate calls.
       state.busy = 'Sending...';
-      state.writeAttempted = true;
+      state.sending = true;
       render();
       try {
         const result = await call('send', { ...mailboxArgs(), confirm: true });
@@ -249,8 +262,13 @@
         state.sent = true;
         tellModel();
       } catch (error) {
-        state.error = error.message + ' Check Sent Items in Outlook before trying again.';
+        // The view cannot tell a refusal from a Send that went out without an answer coming
+        // back, so every failure says to look first. The next click reads the draft again
+        // before it sends.
+        state.sendFailed = true;
+        state.error = sentence(error.message) + ' Check Sent Items in Outlook before trying again.';
       }
+      state.sending = false;
     }
     state.busy = undefined;
     render();
@@ -268,27 +286,30 @@
       .catch(() => {});
   }
 
+  // Hidden until the view's own read of the draft is in, and while a Send is out. After a
+  // read that failed, the link from the creation result still opens the draft.
   function canOpenDraft() {
     const draft = state.draft;
     return Boolean(
       draft &&
       !state.sent &&
-      !state.writeAttempted &&
-      !state.openFailed &&
-      (state.read || !state.readStarted) &&
-      bridge.canOpenOutlookDraft(draft.webLink)
+      !state.sending &&
+      (state.read || !state.busy) &&
+      bridge.capabilities.openLinks &&
+      httpsUrl(draft.webLink)
     );
   }
 
   async function openInOutlook() {
     if (!canOpenDraft()) return;
+    state.openFailed = false;
     try {
-      const result = await bridge.openOutlookDraft(state.draft.webLink);
+      const result = await bridge.openLink(httpsUrl(state.draft.webLink));
       if (result && result.isError) throw new Error('The host did not open the link.');
     } catch {
       state.openFailed = true;
-      render();
     }
+    render();
   }
 
   function render() {
@@ -313,7 +334,7 @@
     els.send.disabled = !canSend();
     const openable = canOpenDraft();
     els.open.hidden = !openable;
-    els.manual.hidden = !draft || state.sent || openable;
+    els.manual.hidden = !draft || state.sent || (openable && !state.openFailed);
     if (draft) {
       const { userId, account } = mailboxArgs();
       const selectedAccount = clean(account);
@@ -334,9 +355,14 @@
     else if (!state.read)
       setStatus('Saved draft unavailable. Showing the creation result only.', false);
     else if (!state.review)
-      setStatus('Complete review unavailable. Review and send in Outlook.', false);
-    else if (state.notice) setStatus(state.notice, false);
+      setStatus(
+        canSend()
+          ? 'Complete review unavailable. Press Send to check again, or review and send in Outlook.'
+          : 'Complete review unavailable. Review and send in Outlook.',
+        false
+      );
     else if (!hasRecipients(draft)) setStatus('This draft has no recipients yet.', false);
+    else if (state.notice) setStatus(state.notice, false);
     else if (!str(tools.send)) setStatus('In-app Send unavailable. Send in Outlook.', false);
     else setStatus('', false);
   }
@@ -397,13 +423,22 @@
     return ['toRecipients', 'ccRecipients', 'bccRecipients'].some((key) => draft[key].length > 0);
   }
 
+  // A click reads the draft and its attachments again before anything is sent, so it also
+  // retries a read that failed and picks up a later edit: the model may add recipients after
+  // the view opened. Once a read shows an HTML body, no click can complete the review.
   function canSend() {
     return Boolean(
-      state.review &&
-      str(tools.send) &&
+      state.draft &&
+      !state.sent &&
       !state.busy &&
-      !state.writeAttempted &&
-      hasRecipients(state.draft)
+      canReview() &&
+      (!state.read || wholeBody(state.draft))
+    );
+  }
+
+  function canReview() {
+    return Boolean(
+      canRead() && str(tools.attachments) && Array.isArray(inventory?.select) && str(tools.send)
     );
   }
 
@@ -467,5 +502,19 @@
 
   function str(value) {
     return typeof value === 'string' && value ? value : undefined;
+  }
+
+  function sentence(text) {
+    return /[.!?]$/.test(text) ? text : text + '.';
+  }
+
+  function httpsUrl(value) {
+    if (typeof value !== 'string') return undefined;
+    try {
+      const url = new URL(value);
+      return url.protocol === 'https:' ? url.href : undefined;
+    } catch {
+      return undefined;
+    }
   }
 })();

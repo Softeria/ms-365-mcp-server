@@ -303,6 +303,17 @@ describe('mail draft view', () => {
     return host;
   }
 
+  /** Clicks Send and answers the view's fresh read of the draft and of its attachments */
+  async function clickSend(host: ViewHost, current: unknown = read, items: unknown[] = []) {
+    el(host, 'send').click();
+    host.answer('tools/call', text(current));
+    await host.flush();
+    host.answer('tools/call', inventoryResult(items));
+    await host.flush();
+  }
+
+  const sends = (host: ViewHost) => names(host).filter((name) => name === 'send-draft-message');
+
   it('shows the draft as it reads it itself, with every address written out', async () => {
     const host = await open(mePage);
     expect(calls(host)).toEqual([
@@ -352,6 +363,11 @@ describe('mail draft view', () => {
     const host = await open(mePage, draft, undefined, everything, draft);
     expect(el(host, 'body').textContent).toBe(draft.bodyPreview);
     expect(el(host, 'open').hidden).toBe(false);
+    // Reading it again would give HTML again, so there is nothing for a click to retry
+    expect(el(host, 'send').disabled).toBe(true);
+    expect(el(host, 'status').textContent).toBe(
+      'Complete review unavailable. Review and send in Outlook.'
+    );
   });
 
   it('reads the draft once the host is ready when the result came first', async () => {
@@ -527,20 +543,24 @@ describe('mail draft view', () => {
     ['MS365_MCP_MAX_PAGES', '1', true],
     ['MS365_MCP_ALLOW_PAGINATION', 'false', false],
   ] as const)(
-    'keeps Send disabled when %s leaves a real continuation outstanding',
+    'sends nothing when %s leaves a real continuation outstanding',
     async (env, value, paging) => {
       vi.stubEnv(env, value);
+      // A new object each time: the server writes its merged result into the one it gets
+      const partial = () => ({
+        ...text({
+          value: [inline],
+          '@odata.nextLink':
+            'https://graph.microsoft.com/v1.0/me/messages/AAMkDraft=/attachments?$skiptoken=page2',
+        }),
+        _meta: { result_count: 1, result_has_more: true },
+      });
       const graphRequest = vi
         .fn()
         .mockResolvedValueOnce(text(read))
-        .mockResolvedValueOnce({
-          ...text({
-            value: [inline],
-            '@odata.nextLink':
-              'https://graph.microsoft.com/v1.0/me/messages/AAMkDraft=/attachments?$skiptoken=page2',
-          }),
-          _meta: { result_count: 1, result_has_more: true },
-        });
+        .mockResolvedValueOnce(partial())
+        .mockResolvedValueOnce(text(read))
+        .mockResolvedValueOnce(partial());
       const { client, page } = await connectPage(
         'mail-draft',
         'create-reply-draft',
@@ -550,20 +570,33 @@ describe('mail draft view', () => {
       );
       try {
         const host = await open(page, draft, {}, everything, null);
-        host.answer('tools/call', await client.callTool(host.request('tools/call')!.params));
-        await host.flush();
+        // The server's own answers, as a host that passes no _meta on would relay them: the
+        // next link in the body is all the view has to go by
+        const relay = async () => {
+          const reply = await client.callTool(host.request('tools/call')!.params);
+          host.answer('tools/call', { content: reply.content });
+          await host.flush();
+          return reply;
+        };
+        await relay();
         const list = host.request('tools/call')!.params;
         expect(list.arguments.fetchAllPages).toBe(paging ? true : undefined);
-        const reply = await client.callTool(list);
-        expect(reply._meta?.result_has_more).toBe(true);
-        host.answer('tools/call', reply);
-        await host.flush();
+        expect((await relay())._meta?.result_has_more).toBe(true);
         expect(el(host, 'attachments').textContent).toBe('Attachment inventory incomplete.');
-        expect(el(host, 'send').disabled).toBe(true);
         expect(el(host, 'open').hidden).toBe(false);
+
+        // A click reads both again, and still sends nothing
         el(host, 'send').click();
-        expect(graphRequest).toHaveBeenCalledTimes(2);
-        expect(names(host)).toEqual(['get-mail-message', 'list-mail-attachments']);
+        await relay();
+        await relay();
+        expect(el(host, 'attachments').textContent).toBe('Attachment inventory incomplete.');
+        expect(names(host)).toEqual([
+          'get-mail-message',
+          'list-mail-attachments',
+          'get-mail-message',
+          'list-mail-attachments',
+        ]);
+        expect(graphRequest).toHaveBeenCalledTimes(4);
       } finally {
         await client.close();
         vi.unstubAllEnvs();
@@ -601,34 +634,211 @@ describe('mail draft view', () => {
 
   it.each([
     text({}),
-    text({ value: [] }),
     { ...inventoryResult([]), _meta: { result_has_more: true, result_count: 0 } },
+    { ...inventoryResult([]), _meta: { result_has_more: false, result_count: 1 } },
     {
       ...text({ value: [], '@odata.nextLink': 'https://graph.microsoft.com/next' }),
       _meta: { result_has_more: false, result_count: 0 },
     },
     { ...text({ value: [], truncated: true }), _meta: { result_has_more: false, result_count: 0 } },
+    text({ value: [], '@odata.count': 1 }),
     inventoryResult([{ id: 'missing-inline', name: 'file' }]),
     { ...text({ error: 'Permission denied' }), isError: true },
-  ])('does not send after an unavailable or incomplete recheck (%#)', async (reply) => {
-    const host = await open(mePage);
-    expect(el(host, 'attachments').textContent).toBe('Attachments: none');
+  ])(
+    'sends nothing after an unavailable or incomplete recheck, until a later one is whole (%#)',
+    async (reply) => {
+      const host = await open(mePage);
+      expect(el(host, 'attachments').textContent).toBe('Attachments: none');
+      el(host, 'send').click();
+      host.answer('tools/call', text(read));
+      await host.flush();
+      host.answer('tools/call', reply);
+      await host.flush();
+      expect(el(host, 'attachments').textContent).toMatch(/inventory (unavailable|incomplete)/);
+      expect(el(host, 'status').textContent).toContain('Press Send to check again');
+      expect(el(host, 'open').hidden).toBe(false);
+
+      // The next click shows the review again, and only the one after that sends
+      await clickSend(host);
+      expect(el(host, 'attachments').textContent).toBe('Attachments: none');
+      expect(el(host, 'status').textContent).toBe(
+        'Here is the saved draft. Review it and press Send again.'
+      );
+      expect(sends(host)).toEqual([]);
+      await clickSend(host);
+      expect(sends(host)).toHaveLength(1);
+    }
+  );
+
+  it('needs no _meta from the host: the list itself says whether there is more', async () => {
+    const host = await open(mePage, draft, undefined, everything, null);
+    const answer = async (list: unknown) => {
+      host.answer('tools/call', text(read));
+      await host.flush();
+      host.answer('tools/call', text(list));
+      await host.flush();
+    };
+    await answer({ value: [file] });
+    expect(el(host, 'attachments').textContent).toContain('summary.txt (not inline, 312 bytes)');
+    expect(el(host, 'status').textContent).toBe('');
+
     el(host, 'send').click();
+    await answer({
+      value: [file],
+      '@odata.nextLink':
+        'https://graph.microsoft.com/v1.0/me/messages/AAMkDraft=/attachments?$skip=1',
+    });
+    expect(el(host, 'attachments').textContent).toBe('Attachment inventory incomplete.');
+
+    el(host, 'send').click();
+    await answer({ value: [file] });
+    expect(sends(host)).toEqual([]);
+    el(host, 'send').click();
+    await answer({ value: [file] });
+    expect(sends(host)).toHaveLength(1);
+  });
+
+  it('reads the draft on a click when its first read failed, and sends only after showing it', async () => {
+    const host = await open(mePage, draft, undefined, everything, null);
+    host.answer('tools/call', { ...text({ error: 'Graph is busy' }), isError: true });
+    await host.flush();
+    expect(el(host, 'status').textContent).toBe('Graph is busy');
+    expect(el(host, 'body').textContent).toBe(draft.bodyPreview);
+    // The link from the creation result still opens the draft
+    expect(el(host, 'open').hidden).toBe(false);
+    expect(el(host, 'manual').hidden).toBe(true);
+    expect(el(host, 'send').disabled).toBe(false);
+
+    el(host, 'send').click();
+    expect(el(host, 'status').textContent).toBe('Rechecking the draft...');
     host.answer('tools/call', text(read));
     await host.flush();
-    host.answer('tools/call', reply);
+    host.answer('tools/call', inventoryResult([]));
     await host.flush();
-    expect(el(host, 'attachments').textContent).toMatch(/inventory (unavailable|incomplete)/);
-    expect(el(host, 'send').disabled).toBe(true);
-    el(host, 'send').click();
-    expect(names(host)).toEqual([
+    expect(names(host)).toEqual(['get-mail-message', 'get-mail-message', 'list-mail-attachments']);
+    expect(el(host, 'body').textContent).toBe(read.body.content);
+    expect(el(host, 'status').textContent).toBe(
+      'Here is the saved draft. Review it and press Send again.'
+    );
+    await clickSend(host);
+    expect(names(host).slice(3)).toEqual([
       'get-mail-message',
       'list-mail-attachments',
-      'get-mail-message',
-      'list-mail-attachments',
+      'send-draft-message',
     ]);
-    expect(el(host, 'open').hidden).toBe(false);
   });
+
+  it('says a draft has no recipients, not to press Send again, when a click first shows it', async () => {
+    const host = await open(mePage, draft, undefined, everything, null);
+    host.answer('tools/call', { ...text({ error: 'Graph is busy' }), isError: true });
+    await host.flush();
+    await clickSend(host, { ...read, toRecipients: [], ccRecipients: [] });
+    expect(el(host, 'fields').textContent).toBe('ToNobody yet');
+    expect(el(host, 'status').textContent).toBe('This draft has no recipients yet.');
+  });
+
+  it('reads a draft with no recipients again on a click, and sends it once it has some', async () => {
+    const empty = { ...read, toRecipients: [], ccRecipients: [] };
+    const host = await open(mePage, draft, undefined, everything, empty);
+    expect(el(host, 'fields').textContent).toBe('ToNobody yet');
+    expect(el(host, 'status').textContent).toBe('This draft has no recipients yet.');
+    expect(el(host, 'send').disabled).toBe(false);
+
+    // Still nobody to send to: the click only read it again
+    await clickSend(host, empty);
+    expect(el(host, 'status').textContent).toBe('This draft has no recipients yet.');
+    expect(sends(host)).toEqual([]);
+
+    // The model has added Bob since
+    const withBob = { ...read, changeKey: 'revision-2' };
+    await clickSend(host, withBob);
+    expect(el(host, 'fields').textContent).toContain('Bob Builder <bob@example.com>');
+    expect(el(host, 'status').textContent).toBe(
+      'The draft or its attachments changed. Review them and press Send again.'
+    );
+    expect(sends(host)).toEqual([]);
+    await clickSend(host, withBob);
+    expect(sends(host)).toHaveLength(1);
+  });
+
+  // The view cannot tell which of these left the mail unsent, so each says to look first
+  it.each([
+    [
+      'a tool error',
+      (host: ViewHost) =>
+        host.answer('tools/call', { ...text({ error: 'Mail.Send is missing' }), isError: true }),
+      'Mail.Send is missing.',
+    ],
+    [
+      'an error from the host',
+      (host: ViewHost) => host.fail('tools/call', 'Request timed out'),
+      'Request timed out.',
+    ],
+    [
+      'a result with no content',
+      (host: ViewHost) => host.answer('tools/call', {}),
+      'The host returned no Send result.',
+    ],
+  ] as const)(
+    'says to check Sent Items after %s, and lets the user try again',
+    async (_kind, reply, message) => {
+      const host = await open(mePage);
+      await clickSend(host);
+      // No way into the draft from here while the Send is out
+      expect(el(host, 'open').hidden).toBe(true);
+      reply(host);
+      await host.flush();
+      expect(el(host, 'status').textContent).toBe(
+        message + ' Check Sent Items in Outlook before trying again.'
+      );
+      expect(el(host, 'status').classList.contains('error')).toBe(true);
+      expect(el(host, 'send').disabled).toBe(false);
+      expect(el(host, 'open').hidden).toBe(false);
+      // The draft is still there and unchanged, so the next click sends it
+      await clickSend(host);
+      expect(sends(host)).toHaveLength(2);
+    }
+  );
+
+  // Graph did send it: the next click's own read finds no draft, so nothing goes out twice
+  it.each([
+    [
+      'is no longer a draft',
+      text({ ...read, isDraft: false }),
+      'This message is no longer a draft.',
+    ],
+    [
+      'has left Drafts',
+      { ...text({ error: 'ErrorItemNotFound: The item was not found' }), isError: true },
+      'ErrorItemNotFound: The item was not found.',
+    ],
+  ] as const)(
+    'gives up on an unanswered Send after 10 minutes, and sends nothing when the message %s by then',
+    async (_what, reread, message) => {
+      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+      const host = await open(mePage);
+      await clickSend(host);
+      const sendCall = host.request('tools/call')!;
+      await vi.advanceTimersByTimeAsync(600_000);
+      expect(el(host, 'status').textContent).toBe(
+        'The host did not answer in time. Check Sent Items in Outlook before trying again.'
+      );
+      expect(host.sent).toContainEqual({
+        jsonrpc: '2.0',
+        method: 'notifications/cancelled',
+        params: { requestId: sendCall.id, reason: 'Timed out' },
+      });
+      expect(el(host, 'send').disabled).toBe(false);
+
+      el(host, 'send').click();
+      host.answer('tools/call', reread);
+      await host.flush();
+      expect(el(host, 'status').textContent).toBe(
+        message + ' If the earlier Send went out, it is in Sent Items.'
+      );
+      expect(sends(host)).toHaveLength(1);
+    }
+  );
 
   it('distinguishes a missing subject, recipients, and full body from empty fields when it cannot read', async () => {
     const host = await open(draftsOnlyPage, { id: draft.id, toRecipients: [], bodyPreview: 'Hi' });
@@ -657,16 +867,6 @@ describe('mail draft view', () => {
     expect(el(host, 'body').hidden).toBe(true);
   });
 
-  it('shows an error and manual guidance after a failed read', async () => {
-    const host = await open(mePage, draft, undefined, everything, null);
-    host.answer('tools/call', { ...text({ error: 'Graph is busy' }), isError: true });
-    await host.flush();
-    expect(el(host, 'status').textContent).toBe('Graph is busy');
-    expect(el(host, 'body').textContent).toBe(draft.bodyPreview);
-    expect(el(host, 'open').hidden).toBe(true);
-    expect(el(host, 'manual').hidden).toBe(false);
-  });
-
   it('previews the creation result and can open its link when there is no read tool', async () => {
     const host = await open(draftsOnlyPage);
     expect(calls(host)).toEqual([]);
@@ -686,18 +886,26 @@ describe('mail draft view', () => {
     expect(host.requests('ui/open-link')).toEqual([]);
   });
 
+  it.each([undefined, 'not a URL', 'http://outlook.office365.com/owa/?ItemID=AAMkDraft%3D'])(
+    'shows manual guidance when the saved item has no https link (%s)',
+    async (webLink) => {
+      const host = await open(mePage, draft, undefined, everything, { ...read, webLink });
+      expect(el(host, 'open').hidden).toBe(true);
+      expect(el(host, 'manual').hidden).toBe(false);
+      el(host, 'open').click();
+      expect(host.requests('ui/open-link')).toEqual([]);
+    }
+  );
+
+  // Graph's link is taken as it is: other clouds have other hosts, and its shape is not documented
   it.each([
-    undefined,
-    'not a URL',
-    'http://outlook.office365.com/owa/?ItemID=AAMkDraft%3D',
-    'https://example.com/owa/?ItemID=AAMkDraft%3D',
-    'https://outlook.office365.com/mail/',
-  ])('shows manual guidance when the saved item has no supported link (%s)', async (webLink) => {
+    'https://outlook.office365.us/owa/?ItemID=AAMkDraft%3D&exvsurl=1',
+    'https://mail.example.org/open?item=AAMkDraft%3D',
+  ])('opens any https link the saved item has (%s)', async (webLink) => {
     const host = await open(mePage, draft, undefined, everything, { ...read, webLink });
-    expect(el(host, 'open').hidden).toBe(true);
-    expect(el(host, 'manual').hidden).toBe(false);
+    expect(el(host, 'manual').hidden).toBe(true);
     el(host, 'open').click();
-    expect(host.requests('ui/open-link')).toEqual([]);
+    expect(host.request('ui/open-link')!.params).toEqual({ url: webLink });
   });
 
   it('shows the error when the draft could not be created', async () => {
@@ -739,15 +947,34 @@ describe('mail draft view', () => {
     expect(el(host, 'open').hidden).toBe(true);
   });
 
-  it('falls back to manual guidance if the host cannot open the draft', async () => {
+  it('shows manual guidance if the host cannot open the draft, and keeps the link for another try', async () => {
     const host = await open(mePage);
     el(host, 'open').click();
     host.answer('ui/open-link', { isError: true });
     await host.flush();
     expect(el(host, 'status').textContent).toBe('Could not open the draft in Outlook.');
     expect(el(host, 'manual').hidden).toBe(false);
-    expect(el(host, 'open').hidden).toBe(true);
+    expect(el(host, 'open').hidden).toBe(false);
+
+    el(host, 'open').click();
+    host.answer('ui/open-link', {});
+    await host.flush();
+    expect(host.requests('ui/open-link')).toHaveLength(2);
+    expect(el(host, 'status').textContent).toBe('');
+    expect(el(host, 'manual').hidden).toBe(true);
     expect(names(host)).toEqual(['get-mail-message', 'list-mail-attachments']);
+  });
+
+  it('drops the note about a failed open on the next Send click', async () => {
+    const host = await open(mePage);
+    el(host, 'open').click();
+    host.answer('ui/open-link', { isError: true });
+    await host.flush();
+    await clickSend(host, { ...read, changeKey: 'revision-2' });
+    expect(el(host, 'status').textContent).toBe(
+      'The draft or its attachments changed. Review them and press Send again.'
+    );
+    expect(el(host, 'manual').hidden).toBe(true);
   });
 });
 
