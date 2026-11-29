@@ -351,17 +351,17 @@ describe('rejected login leaves no account persisted (integration)', () => {
 
 describe('HTTP startup local storage selection', () => {
   it('skips local storage for stateless HTTP graph requests', () => {
-    expect(shouldUseLocalAuthStorage({ http: true })).toBe(false);
-    expect(shouldUseLocalAuthStorage({ http: true, obo: true })).toBe(false);
+    expect(shouldUseLocalAuthStorage({ http: true }, false)).toBe(false);
+    expect(shouldUseLocalAuthStorage({ http: true, obo: true }, false)).toBe(false);
   });
 
   it('uses local storage when HTTP auth tools or account commands are explicit', () => {
-    expect(shouldUseLocalAuthStorage({ http: true, enableAuthTools: true })).toBe(true);
-    expect(shouldUseLocalAuthStorage({ http: true, login: true })).toBe(true);
-    expect(shouldUseLocalAuthStorage({ http: true, listAccounts: true })).toBe(true);
+    expect(shouldUseLocalAuthStorage({ http: true, enableAuthTools: true }, false)).toBe(true);
+    expect(shouldUseLocalAuthStorage({ http: true, login: true }, false)).toBe(true);
+    expect(shouldUseLocalAuthStorage({ http: true, listAccounts: true }, false)).toBe(true);
   });
 
   it('uses local storage for stdio/local auth flows', () => {
-    expect(shouldUseLocalAuthStorage({})).toBe(true);
+    expect(shouldUseLocalAuthStorage({}, false)).toBe(true);
   });
 });

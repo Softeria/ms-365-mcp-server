@@ -687,10 +687,10 @@ Pinning is opt-in and local-MSAL only:
 - Supplying an empty pin value fails at startup instead of being ignored.
 - Username pins are compared case-insensitively; `homeAccountId` pins are exact.
 - If both pins are set, they must resolve to the same cached account.
-- Local stdio startup fails fast when the expected account is not in the token cache. Bootstrap by setting the pin, running `--login`, then starting the headless server.
+- When Graph calls use the local MSAL cache (stdio or `--http --trust-proxy-auth`, without BYOT or app mode), startup fails before listening if the expected account is not in that cache. Bootstrap by setting the pin, running `--login` with the same cache configuration, then starting the headless server.
 - Device-code and browser logins reject a missing or mismatched account before persisting the selected account or token cache.
 - Pinning collapses the effective MCP mode to single-account: the server does not advertise an `account` parameter and MCP instructions do not suggest account switching.
-- `--http`, `--obo`, and `MS365_MCP_OAUTH_TOKEN` use request-provided tokens for Graph calls, so account pins are warning-only in those modes. If HTTP auth tools are enabled, the pin still applies to those local MSAL helper flows.
+- Direct Graph bearer HTTP, OBO (`--obo`), and BYOT (`MS365_MCP_OAUTH_TOKEN`) do not use a local MSAL account for Graph calls, so pins do not guard those calls. If HTTP auth tools are enabled, the pin still applies to their local MSAL flows. App mode does not support account pins.
 - `--logout` clears all cached accounts, including the pinned account. For surgical cleanup, prefer `--remove-account <id>`.
 
 > **For MCP multiplexers (Legate, Governor):** Multi-account mode replaces the N-process pattern. Instead of spawning one server per account, a single instance handles all accounts via the `account` parameter, reducing tool duplication from N×110 to 110.
@@ -936,7 +936,7 @@ Environment variables:
 - `MS365_MCP_REDACT_PII=false|0`: Disable scrubbing of JWTs, Bearer headers, OAuth token fields, and email addresses from log messages, and log tool parameters, request bodies, URLs, error messages and crash dumps in full instead of by shape only (default: enabled). The server handles live Graph bearer tokens, so redaction is on unless you opt out for fully verbose local debugging.
 - `MS365_MCP_CLIENT_ID`: Custom Azure app client ID (defaults to built-in app)
 - `MS365_MCP_TENANT_ID`: Custom tenant ID (defaults to 'common' for multi-tenant). **Personal Microsoft accounts should set this to `consumers`** - as of June 2026, refresh tokens issued via the default 'common' authority are rejected at the first refresh, so sessions die roughly an hour after login
-- `MS365_MCP_OAUTH_TOKEN`: Pre-existing OAuth token for Microsoft Graph API (BYOT method)
+- `MS365_MCP_OAUTH_TOKEN`: Pre-existing OAuth token for Microsoft Graph API (BYOT method). If set, it must be nonempty; unset it to use the configured auth mode.
 - `MS365_MCP_KEYVAULT_URL`: Azure Key Vault URL for secrets management (see Azure Key Vault section)
 - `MS365_MCP_TOKEN_CACHE_PATH`: Custom file path for MSAL token cache (see Token Storage below)
 - `MS365_MCP_SELECTED_ACCOUNT_PATH`: Custom file path for selected account metadata (see Token Storage below)
@@ -1360,7 +1360,7 @@ Protocol v1:
 - Stderr is captured and truncated in sanitized errors. Stdin and stdout payloads are never logged by the server.
 - Token-cache payloads can be large; wrappers should handle at least 256 KB values.
 
-Normal stateless HTTP Graph requests do not use local auth-cache storage. In HTTP mode, command storage is skipped at startup and per request unless local auth tools are explicitly enabled or a local account command such as `--login`, `--verify-login`, `--list-accounts`, `--select-account`, or `--logout` is used.
+HTTP with `--trust-proxy-auth` loads the configured command cache before listening when it uses the shared local MSAL account. Direct Graph bearer HTTP, OBO, BYOT, and app mode do not need that cache for Graph calls. Explicit local auth tools (`--enable-auth-tools`) and local account commands such as `--login`, `--verify-login`, `--list-accounts`, `--select-account`, and `--logout` still use the configured cache for their local MSAL flows.
 
 ## Azure Key Vault Integration
 
