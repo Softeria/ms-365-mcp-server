@@ -23,6 +23,13 @@ vi.mock('../src/logger.js', () => ({
 const DRAFT_ATTACHMENTS = '/me/messages/AAA/attachments';
 const CHUNK = 320 * 1024 * 12;
 
+function outlookCreated() {
+  return new Response(null, {
+    status: 201,
+    headers: { Location: `https://graph.example${DRAFT_ATTACHMENTS}/ATT` },
+  });
+}
+
 function makeReq(body: Buffer, ticketId: string, headers: Record<string, string> = {}) {
   const req = Readable.from([body]) as Readable & Record<string, unknown>;
   req.method = 'PUT';
@@ -167,9 +174,9 @@ describe('upload tickets and PUT /attachment', () => {
   });
 
   it('marks a large inline file inline in its upload session', async () => {
-    const size = 4 * 1024 * 1024;
+    const size = CHUNK;
     graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    global.fetch = vi.fn(async () => ({ status: 202 }) as Response) as never;
+    global.fetch = vi.fn(async () => outlookCreated()) as never;
     const { id } = store.mintUpload(DRAFT_ATTACHMENTS, undefined, {
       name: 'banner.png',
       contentType: 'image/png',
@@ -197,7 +204,11 @@ describe('upload tickets and PUT /attachment', () => {
     global.fetch = vi.fn(
       async (_url: unknown, init: { headers: Record<string, string>; body: ArrayBuffer }) => {
         puts.push({ range: init.headers['Content-Range'], length: init.body.byteLength });
-        return { status: 202 } as Response;
+        if (puts.length === 1) {
+          return Response.json({ nextExpectedRanges: [`${CHUNK}-`] }, { status: 200 });
+        }
+        if (puts.length === 2) return outlookCreated();
+        throw new Error('Unexpected Outlook upload PUT');
       }
     ) as never;
 
@@ -225,6 +236,35 @@ describe('upload tickets and PUT /attachment', () => {
       { range: `bytes ${CHUNK}-${size - 1}/${size}`, length: size - CHUNK },
     ]);
   });
+
+  it.each([200, 202])(
+    'rejects a calendar attachment without a final 201 (got %i)',
+    async (status) => {
+      const target = '/me/events/AAA/attachments';
+      graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
+      const fetch = vi
+        .fn(async (): Promise<Response> => {
+          throw new Error('Unexpected Outlook upload PUT');
+        })
+        .mockResolvedValueOnce(
+          Response.json({ nextExpectedRanges: [`${CHUNK}-`] }, { status: 200 })
+        )
+        .mockResolvedValueOnce(Response.json({ nextExpectedRanges: [`${CHUNK}-`] }, { status }));
+      global.fetch = fetch as never;
+      const { id } = store.mintUpload(target, undefined, {
+        name: 'big.bin',
+        contentType: 'application/octet-stream',
+      });
+      const handler = createAttachmentUploadHandler(deps());
+      const res = makeRes();
+      await handler(makeReq(Buffer.alloc(CHUNK + 1), id), res as never);
+
+      expect(graphClient.makeRequest.mock.calls[0][0]).toBe(`${target}/createUploadSession`);
+      expect(fetch).toHaveBeenCalledTimes(2);
+      expect(res.statusCode).toBe(502);
+      expect(res.jsonBody).toBeUndefined();
+    }
+  );
 
   it('requires Content-Length and refuses oversize or empty uploads', async () => {
     const handler = createAttachmentUploadHandler(deps());
