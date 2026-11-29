@@ -3305,7 +3305,7 @@ describe('graph-tools', () => {
           async (_url: string, init: { headers: Record<string, string>; body: ArrayBuffer }) => {
             ranges.push(init.headers['Content-Range']);
             uploaded += init.body.byteLength;
-            return new Response(null, { status: 202 });
+            return new Response(null, { status: uploaded === size ? 201 : 200 });
           }
         )
       );
