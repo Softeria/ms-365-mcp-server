@@ -891,6 +891,8 @@ When running as an MCP server, the following options can be used:
 --discovery       Dynamic tool discovery: loads tools on demand to reduce initial token usage (see "Dynamic Tool Discovery" above)
 --enable-mcp-apps (experimental) Show the interactive MCP Apps views, a OneDrive/SharePoint file browser
                   and a mail draft review, in hosts that support them (see "MCP Apps" above)
+--strict-params   Reject tool calls containing unrecognized parameters with an MCP tool error instead
+                  of silently dropping them (off by default). Equivalent env var: MS365_MCP_STRICT_PARAMS=true
 --public-url <url> Public base URL for OAuth when behind a reverse proxy (see Open WebUI section and docs/deployment.md)
 ```
 
@@ -911,6 +913,7 @@ Environment variables:
 - `MS365_MCP_MANAGED_IDENTITY=system|<client id>`: Use the host's managed identity in app mode, instead of an app registration
 - `MS365_MCP_OUTPUT_FORMAT=toon`: Enable TOON output format (alternative to --toon flag)
 - `MS365_MCP_ENABLE_MCP_APPS=true|1`: Show the MCP Apps views (alternative to --enable-mcp-apps; see "MCP Apps" above)
+- `MS365_MCP_STRICT_PARAMS=true|1`: Reject tool calls that pass unrecognized parameters with an MCP tool error (`isError: true`) instead of silently dropping them and executing the request without them (alternative to `--strict-params`; default: off). Valid OData options, kebab-case path aliases, and flattened body fields are still accepted.
 - `MS365_MCP_MAX_TOP=<n>`: Hard cap for Graph `$top` / `top` on list requests (positive integer). When the model passes a larger value, the server clamps it to `n` so responses stay smaller. Example: `MS365_MCP_MAX_TOP=15`
 - `MS365_MCP_MAX_PAGES=<n>`: Maximum number of pages followed when a tool is called with `fetchAllPages: true` (positive integer, default `100`). Bounds memory and latency for large result sets.
 - `MS365_MCP_MAX_ITEMS=<n>`: Maximum number of items accumulated when `fetchAllPages: true` (positive integer, default `10000`). Pagination stops after a whole page reaches this count, so the result can exceed the cap.

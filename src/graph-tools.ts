@@ -720,6 +720,80 @@ function isConfirmGateEnabled(): boolean {
   return process.env.MS365_MCP_REQUIRE_CONFIRM === 'true';
 }
 
+function resolveStrictParams(option?: boolean): boolean {
+  if (option !== undefined) return option;
+  return (
+    process.env.MS365_MCP_STRICT_PARAMS === 'true' || process.env.MS365_MCP_STRICT_PARAMS === '1'
+  );
+}
+
+type GraphToolRegistry = ReadonlyMap<
+  string,
+  { tool: (typeof allEndpoints)[number]; config: EndpointConfig | undefined }
+>;
+
+/**
+ * When a /me/... tool is called with userId / user-id as its only unrecognized
+ * parameter, point to the registered /users/:userId/... counterpart if one is
+ * enabled on this server (e.g. get-calendar-view -> get-shared-calendar-view).
+ */
+function findUserScopedTwinTool(
+  tool: (typeof allEndpoints)[number],
+  config: EndpointConfig | undefined,
+  unrecognizedParams: readonly string[],
+  availableTools?: GraphToolRegistry
+): string | undefined {
+  if (!availableTools || config?.fixedBody || !tool.path.startsWith('/me/')) return undefined;
+  if (!unrecognizedParams.every((name) => name === 'userId' || name === 'user-id')) {
+    return undefined;
+  }
+  const targetPath = `/users/:userId${tool.path.slice('/me'.length)}`;
+  const method = tool.method.toLowerCase();
+  for (const [alias, entry] of availableTools) {
+    if (
+      !entry.config?.fixedBody &&
+      entry.tool.method.toLowerCase() === method &&
+      entry.tool.path === targetPath
+    ) {
+      return alias;
+    }
+  }
+  return undefined;
+}
+
+function unknownParametersError(
+  toolAlias: string,
+  unrecognizedParams: readonly string[],
+  suggestedTool?: string
+): CallToolResult {
+  logger.warn(
+    `Refusing ${toolAlias}: unrecognized parameter(s) ${unrecognizedParams.map(describeText).join(', ')}`
+  );
+  const quoted = unrecognizedParams.map((name) => `'${name}'`).join(', ');
+  const prefix =
+    unrecognizedParams.length === 1
+      ? `Unknown parameter ${quoted} for tool '${toolAlias}'.`
+      : `Unknown parameters ${quoted} for tool '${toolAlias}'.`;
+  const guidance = suggestedTool
+    ? ` This tool operates on the signed-in user (/me); use '${suggestedTool}' for another user.`
+    : ' Check the tool schema for accepted parameters.';
+  return {
+    content: [
+      {
+        type: 'text',
+        text: JSON.stringify({
+          error: 'unknown_parameter',
+          tool: toolAlias,
+          parameters: unrecognizedParams,
+          ...(suggestedTool ? { suggestedTool } : {}),
+          message: `${prefix}${guidance}`,
+        }),
+      },
+    ],
+    isError: true,
+  };
+}
+
 type TextContent = {
   type: 'text';
   text: string;
@@ -1110,6 +1184,14 @@ async function executeUtilityTool(
   ctx: UtilityToolContext,
   params: Record<string, unknown>
 ): Promise<CallToolResult> {
+  if (ctx.strictParams) {
+    const allowedParams = utility.buildSchema(ctx);
+    const unrecognizedParams = Object.keys(params).filter((key) => !hasOwn(allowedParams, key));
+    if (unrecognizedParams.length > 0) {
+      return unknownParametersError(utility.name, unrecognizedParams);
+    }
+  }
+
   const requestId = randomUUID();
   const startTime = Date.now();
   const upn = getUserIdentityForAudit(getRequestTokens()?.accessToken);
@@ -1150,6 +1232,7 @@ interface UtilityToolContext {
   multiAccount: boolean;
   accountNames: string[];
   userFields?: string[];
+  strictParams?: boolean;
 }
 
 interface UtilityTool {
@@ -2984,12 +3067,15 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
   },
 ];
 
-// A plain z.object strips unknown keys, as v1's raw-shape tool() did
+// A plain z.object strips unknown keys, as v1's raw-shape tool() did.
+// In strict-params mode, reject unknown keys instead of stripping them.
 function registerUtilityToolWithMcp(
   server: McpServer,
   utility: UtilityTool,
   ctx: UtilityToolContext,
-  inputSchema = z.object(utility.buildSchema(ctx))
+  inputSchema = ctx.strictParams
+    ? z.object(utility.buildSchema(ctx)).strict()
+    : z.object(utility.buildSchema(ctx))
 ): void {
   server.registerTool(
     utility.name,
@@ -3241,7 +3327,9 @@ async function executeGraphTool(
   graphClient: GraphClient,
   params: Record<string, unknown>,
   authManager?: AuthManager,
-  userFields?: string[]
+  userFields?: string[],
+  strictParams = false,
+  availableTools?: GraphToolRegistry
 ): Promise<CallToolResult> {
   logger.info(`Tool ${tool.alias} called with params: ${describeParamsForLog(params)}`);
 
@@ -3326,6 +3414,7 @@ async function executeGraphTool(
       parameterDefinitions.find((p) => p.type === 'Body')?.schema as z.ZodTypeAny | undefined
     );
     const strayBodyFields: Record<string, unknown> = {};
+    const unrecognizedParams: string[] = [];
     // Set when the caller's body was reshaped because it held a nested field (an itemBody)
     // rather than the entity itself - then the caller never wrote the entity, so flattened
     // siblings are still its intended fields even on PATCH (#731)
@@ -3345,15 +3434,12 @@ async function executeGraphTool(
       }
       // Skip control parameters - not part of the Microsoft Graph API
       if (
-        [
-          'account',
-          'confirm',
-          'fetchAllPages',
-          'includeHeaders',
-          'excludeResponse',
-          'timezone',
-          'expandExtendedProperties',
-        ].includes(paramName)
+        ['account', 'confirm', 'fetchAllPages', 'includeHeaders', 'excludeResponse'].includes(
+          paramName
+        ) ||
+        (paramName === 'timezone' && (!strictParams || config?.supportsTimezone)) ||
+        (paramName === 'expandExtendedProperties' &&
+          (!strictParams || config?.supportsExpandExtendedProperties))
       ) {
         continue;
       }
@@ -3481,7 +3567,10 @@ async function executeGraphTool(
             headers[fixedParamName] = `${paramValue}`;
             break;
         }
-      } else if (paramName === 'body') {
+      } else if (
+        paramName === 'body' &&
+        (!strictParams || (httpMethod !== 'GET' && !config?.fixedBody))
+      ) {
         body = paramValue;
         logger.info(`Set body param: ${describeShape(body)} (${serializedSize(body)} bytes)`);
       } else if (hasPathPlaceholder(path, [paramName, camelCaseParamName])) {
@@ -3527,11 +3616,23 @@ async function executeGraphTool(
         logger.info(
           `Body field fallback: merging top-level param '${fieldName}' into request body`
         );
+      } else if (strictParams) {
+        unrecognizedParams.push(paramName);
       } else {
         logger.warn(
           `Dropping unrecognized parameter ${describeText(paramName)} for tool ${tool.alias}`
         );
       }
+    }
+
+    if (strictParams && unrecognizedParams.length > 0) {
+      const suggestedTool = findUserScopedTwinTool(
+        tool,
+        config,
+        unrecognizedParams,
+        availableTools
+      );
+      return unknownParametersError(tool.alias, unrecognizedParams, suggestedTool);
     }
 
     // encodeURIComponent leaves "." alone and skipEncoding values go in raw, so a path
@@ -4249,6 +4350,8 @@ export interface GraphToolRegistrationOptions {
   userFields?: string;
   /** Point tools that have an endpoints.json mcpApp at their MCP Apps view. */
   mcpApps?: boolean;
+  /** Reject tool calls containing unrecognized parameters instead of silently dropping them. */
+  strictParams?: boolean;
 }
 
 /** What registerGraphTools passes to fit each tool into the connector definition budget. */
@@ -4270,9 +4373,11 @@ function registerGraphToolWithMcp(
   endpointConfig: EndpointConfig | undefined,
   graphClient: GraphClient,
   options: GraphToolRegistrationOptions,
-  budget?: ToolBudgetContext
+  budget?: ToolBudgetContext,
+  availableTools?: GraphToolRegistry
 ): BudgetFitResult | undefined {
   const { authManager, multiAccount = false, accountNames = [] } = options;
+  const strictParams = resolveStrictParams(options.strictParams);
   const userFields = parseUserFields(options.userFields);
   const paramSchema: Record<string, z.ZodTypeAny> = {};
   const bodyParamNames: string[] = [];
@@ -4464,11 +4569,22 @@ function registerGraphToolWithMcp(
             graphClient,
             viewParams,
             authManager,
-            userFields
+            userFields,
+            strictParams,
+            availableTools
           )
         );
       }
-      return executeGraphTool(tool, endpointConfig, graphClient, params, authManager, userFields);
+      return executeGraphTool(
+        tool,
+        endpointConfig,
+        graphClient,
+        params,
+        authManager,
+        userFields,
+        strictParams,
+        availableTools
+      );
     }
   );
   if (options.mcpApps) {
@@ -4504,6 +4620,7 @@ export function registerGraphTools(
     userFields: userFieldsValue,
   } = options;
   const userFields = parseUserFields(userFieldsValue);
+  const strictParams = resolveStrictParams(options.strictParams);
   let enabledToolsRegex: RegExp | undefined;
   if (enabledToolsPattern) {
     try {
@@ -4543,6 +4660,10 @@ export function registerGraphTools(
     ].join('|'),
   };
   const prunedForBudget: PrunedForBudget[] = [];
+  const registeredGraphTools = new Map<
+    string,
+    { tool: (typeof allEndpoints)[number]; config: EndpointConfig | undefined }
+  >();
 
   for (const tool of allEndpoints) {
     const endpointConfig = endpointsData.find((e) => e.toolName === tool.alias);
@@ -4591,9 +4712,11 @@ export function registerGraphTools(
         tool,
         endpointConfig,
         graphClient,
-        options,
-        budgetContext
+        { ...options, strictParams },
+        budgetContext,
+        registeredGraphTools
       );
+      registeredGraphTools.set(tool.alias, { tool, config: endpointConfig });
       if (fit) {
         servedSchemaBytes += fit.bytesAfter;
         if (fit.appliedStrategy !== null) {
@@ -4630,6 +4753,7 @@ export function registerGraphTools(
     multiAccount,
     accountNames,
     userFields,
+    strictParams,
   };
   for (const utility of UTILITY_TOOLS) {
     if (!isUtilityToolAvailable(utility, { readOnly, httpMode, scopeMode })) continue;
@@ -4638,7 +4762,8 @@ export function registerGraphTools(
       // Utility schemas are small and never pruned, but the connector charges for them
       // like any other tool, so they belong in the total. Measure the strict object that
       // gets registered, not a loose one.
-      const inputSchema = z.object(utility.buildSchema(utilityCtx));
+      const utilitySchema = z.object(utility.buildSchema(utilityCtx));
+      const inputSchema = strictParams ? utilitySchema.strict() : utilitySchema;
       servedSchemaBytes += measureInputSchemaBytes(inputSchema);
       registerUtilityToolWithMcp(server, utility, utilityCtx, inputSchema);
       registeredCount++;
@@ -4925,6 +5050,7 @@ export function registerDiscoveryTools(
   const eagerNames = new Set(options.eagerTools ?? []);
   validateEagerToolNames([...eagerNames]);
   const userFields = parseUserFields(userFieldsValue);
+  const strictParams = resolveStrictParams(options.strictParams);
   let enabledToolsRegex: RegExp | undefined;
   if (enabledTools) {
     try {
@@ -4963,24 +5089,34 @@ export function registerDiscoveryTools(
     if (enabledToolsRegex && !enabledToolsRegex.test(u.name)) return false;
     return true;
   });
+  const utilityCtx: UtilityToolContext = {
+    graphClient,
+    authManager,
+    multiAccount,
+    accountNames,
+    userFields,
+    strictParams,
+  };
   // Eager selection changes presentation only. The discovery catalogue remains complete,
   // and the existing availability filters run before either execution path is exposed.
   for (const name of eagerNames) {
     try {
       const entry = toolsRegistry.get(name);
       if (entry) {
-        registerGraphToolWithMcp(server, entry.tool, entry.config, graphClient, options);
+        registerGraphToolWithMcp(
+          server,
+          entry.tool,
+          entry.config,
+          graphClient,
+          { ...options, strictParams },
+          undefined,
+          toolsRegistry
+        );
         continue;
       }
       const utility = utilityTools.find((tool) => tool.name === name);
       if (utility) {
-        registerUtilityToolWithMcp(server, utility, {
-          graphClient,
-          authManager,
-          multiAccount,
-          accountNames,
-          userFields,
-        });
+        registerUtilityToolWithMcp(server, utility, utilityCtx);
         continue;
       }
       if (options.onUnavailableEagerTool) options.onUnavailableEagerTool(name);
@@ -4997,13 +5133,6 @@ export function registerDiscoveryTools(
     `Discovery mode: ${totalCount} tools (${toolsRegistry.size} Graph + ${utilityTools.length} utility)`
   );
 
-  const utilityCtx: UtilityToolContext = {
-    graphClient,
-    authManager,
-    multiAccount,
-    accountNames,
-    userFields,
-  };
   const utilityByName = new Map(utilityTools.map((u) => [u.name, u]));
 
   const categoryNames = Object.keys(TOOL_CATEGORIES).join(', ');
@@ -5181,7 +5310,9 @@ export function registerDiscoveryTools(
           graphClient,
           parameters,
           authManager,
-          userFields
+          userFields,
+          strictParams,
+          toolsRegistry
         );
       }
       const utility = utilityByName.get(tool_name);

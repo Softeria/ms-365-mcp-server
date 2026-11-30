@@ -60,6 +60,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_EXPECTED_HOME_ACCOUNT_ID;
     delete process.env.MS365_MCP_AUTH_CACHE_COMMAND;
     delete process.env.MS365_MCP_BLOB_OUTPUT;
+    delete process.env.MS365_MCP_STRICT_PARAMS;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
   });
@@ -74,6 +75,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_HTTP_LOCAL_FILE_TOOLS;
     delete process.env.MS365_MCP_ENABLE_MCP_APPS;
     delete process.env.MS365_MCP_BLOB_OUTPUT;
+    delete process.env.MS365_MCP_STRICT_PARAMS;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
   });
@@ -211,6 +213,30 @@ describe('CLI Module', () => {
       commanderMocks.mockCommand.opts.mockReturnValue({});
 
       expect(parseArgs().enableMcpApps).toBeUndefined();
+    });
+
+    it('should parse --strict-params from CLI options', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ strictParams: true });
+
+      expect(parseArgs().strictParams).toBe(true);
+    });
+
+    it.each(['true', '1'])(
+      'should enable --strict-params from MS365_MCP_STRICT_PARAMS=%s',
+      (value) => {
+        process.env.MS365_MCP_STRICT_PARAMS = value;
+        commanderMocks.mockCommand.opts.mockReturnValue({});
+
+        expect(parseArgs().strictParams).toBe(true);
+      }
+    );
+
+    it('should leave --strict-params off by default and when MS365_MCP_STRICT_PARAMS=false', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({});
+      expect(parseArgs().strictParams).toBeUndefined();
+
+      process.env.MS365_MCP_STRICT_PARAMS = 'false';
+      expect(parseArgs().strictParams).toBeUndefined();
     });
 
     it('should fold --blob-output into MS365_MCP_BLOB_OUTPUT', () => {
