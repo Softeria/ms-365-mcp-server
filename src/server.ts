@@ -444,6 +444,7 @@ class MicrosoftGraphServer {
       httpMode: this.hidesStdioOnlyTools(),
       userFields: this.options.userFields,
       mcpApps,
+      strictParams: this.options.strictParams,
     };
 
     if (this.options.discovery) {
@@ -577,6 +578,12 @@ class MicrosoftGraphServer {
 
     if (this.options.readOnly) {
       logger.info('Server running in READ-ONLY mode. Write operations are disabled.');
+    }
+
+    if (this.options.strictParams) {
+      logger.info(
+        'Strict parameter validation enabled: unrecognized tool parameters will be rejected.'
+      );
     }
 
     // The minting feature lives entirely inside the HTTP branch below, because

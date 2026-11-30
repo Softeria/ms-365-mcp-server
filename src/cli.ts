@@ -153,6 +153,10 @@ program
     '--enable-mcp-apps',
     '(experimental) Show an interactive MCP Apps view for the tools that have one, in hosts that support MCP Apps: a OneDrive/SharePoint file browser for folder listings, and a mail draft review with attachment metadata and Send for complete drafts. Other hosts ignore it. No effect with --toon. Equivalent env var: MS365_MCP_ENABLE_MCP_APPS=true.'
   )
+  .option(
+    '--strict-params',
+    'Reject tool calls that contain unrecognized parameters instead of silently dropping them. Off by default. Equivalent env var: MS365_MCP_STRICT_PARAMS=true.'
+  )
   .addOption(
     // DEPRECATED: kept only so existing deployments that set --base-url or
     // MS365_MCP_BASE_URL do not crash at startup. Use --public-url /
@@ -217,6 +221,7 @@ export interface CommandOptions {
   blobOutput?: boolean;
   allowUnauthenticatedDiscovery?: boolean;
   enableMcpApps?: boolean;
+  strictParams?: boolean;
   publicUrl?: string;
   /** @deprecated use publicUrl */
   baseUrl?: string;
@@ -494,6 +499,13 @@ export function parseArgs(): CommandOptions {
     process.env.MS365_MCP_ENABLE_MCP_APPS === '1'
   ) {
     options.enableMcpApps = true;
+  }
+
+  if (
+    process.env.MS365_MCP_STRICT_PARAMS === 'true' ||
+    process.env.MS365_MCP_STRICT_PARAMS === '1'
+  ) {
+    options.strictParams = true;
   }
 
   // Handle cloud type - CLI option takes precedence over environment variable
