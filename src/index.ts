@@ -45,12 +45,6 @@ async function main(): Promise<void> {
     loadEnvFile();
 
     const args = parseArgs();
-    const oauthToken = process.env.MS365_MCP_OAUTH_TOKEN;
-    if (oauthToken === '') {
-      throw new Error(
-        'MS365_MCP_OAUTH_TOKEN must not be empty; unset it to use the configured auth mode.'
-      );
-    }
     if (args.appMode) {
       assertAppModeOptions(args);
     }
@@ -102,7 +96,11 @@ async function main(): Promise<void> {
       }
     }
 
-    const useLocalAuthStorage = shouldUseLocalAuthStorage(args, Boolean(oauthToken));
+    // Same test as the AuthManager constructor: an empty token is no token
+    const useLocalAuthStorage = shouldUseLocalAuthStorage(
+      args,
+      Boolean(process.env.MS365_MCP_OAUTH_TOKEN)
+    );
     const storage = await createTokenCacheStorage({
       allowCommandStorage: useLocalAuthStorage,
       logProvider: useLocalAuthStorage,

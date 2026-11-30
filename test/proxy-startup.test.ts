@@ -29,7 +29,7 @@ vi.mock('../src/auth.js', () => ({
       loadTokenCache,
       assertExpectedAccountAvailable,
       hasExpectedAccount: () => Boolean(pin.expectedUsername),
-      isOAuthModeEnabled: () => process.env.MS365_MCP_OAUTH_TOKEN !== undefined,
+      isOAuthModeEnabled: () => Boolean(process.env.MS365_MCP_OAUTH_TOKEN),
     })),
   },
   resolveAuthScopes: () => [],
@@ -71,12 +71,16 @@ describe('local auth startup configuration', () => {
   });
 
   it.each([
-    ['stdio', {}],
-    ['trusted proxy', proxy],
+    ['stdio', {}, undefined],
+    ['trusted proxy', proxy, undefined],
+    // An empty token is no token, so these start like the two above
+    ['stdio, empty OAuth token', {}, ''],
+    ['trusted proxy, empty OAuth token', proxy, ''],
   ] as const)(
     '%s: loads the command cache and checks the pin before starting the server',
-    async (_name, options) => {
+    async (_name, options, oauthToken) => {
       parseArgs.mockReturnValue({ ...options, expectedUsername });
+      vi.stubEnv('MS365_MCP_OAUTH_TOKEN', oauthToken);
       const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
       const storage = { description: 'command cache' } as Awaited<
         ReturnType<typeof createTokenCacheStorage>
@@ -130,27 +134,6 @@ describe('local auth startup configuration', () => {
       if (useLocalStorage) expect(loadTokenCache).toHaveBeenCalledBefore(initialize);
       expect(assertExpectedAccountAvailable).not.toHaveBeenCalled();
       if (warning) expect(stderr).toHaveBeenCalledWith(expect.stringContaining(warning));
-    }
-  );
-
-  it.each([
-    ['stdio', {}],
-    ['trusted proxy', proxy],
-  ] as const)(
-    '%s: refuses an explicitly empty OAuth token before configuring auth',
-    async (_name, options) => {
-      parseArgs.mockReturnValue({ ...options, expectedUsername });
-      vi.stubEnv('MS365_MCP_OAUTH_TOKEN', '');
-      const exit = vi.spyOn(process, 'exit').mockImplementation(() => undefined as never);
-      const stderr = vi.spyOn(console, 'error').mockImplementation(() => {});
-
-      await import('../src/index.js');
-      await vi.waitFor(() => expect(exit).toHaveBeenCalledWith(1));
-
-      expect(stderr).toHaveBeenCalledWith(expect.stringContaining('MS365_MCP_OAUTH_TOKEN'));
-      expect(createTokenCacheStorage).not.toHaveBeenCalled();
-      expect(AuthManager.create).not.toHaveBeenCalled();
-      expect(start).not.toHaveBeenCalled();
     }
   );
 
