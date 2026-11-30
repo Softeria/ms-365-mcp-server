@@ -250,4 +250,29 @@ describe('Discussion #467: AuthManager.getTokenForAccount in OAuth mode', () => 
 
     await expect(auth.getTokenForAccount()).resolves.toBe('bearer-token');
   });
+
+  describe('MS365_MCP_OAUTH_TOKEN in the environment', () => {
+    const cached = { username: 'cached@domain.com', homeAccountId: 'cached.home' } as AccountInfo;
+
+    afterEach(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it('turns OAuth mode on and supplies the token', async () => {
+      vi.stubEnv('MS365_MCP_OAUTH_TOKEN', 'env-token');
+      const auth = createAuth([cached]);
+
+      expect(auth.isOAuthModeEnabled()).toBe(true);
+      await expect(auth.getToken()).resolves.toBe('env-token');
+    });
+
+    it('counts as unset when it is empty', async () => {
+      vi.stubEnv('MS365_MCP_OAUTH_TOKEN', '');
+      const auth = createAuth([cached]);
+
+      expect(auth.isOAuthModeEnabled()).toBe(false);
+      await expect(auth.getToken()).resolves.toBe('silent-token');
+      await expect(auth.getTokenForAccount('cached@domain.com')).resolves.toBe('silent-token');
+    });
+  });
 });

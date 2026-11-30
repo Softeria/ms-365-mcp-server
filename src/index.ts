@@ -96,7 +96,11 @@ async function main(): Promise<void> {
       }
     }
 
-    const useLocalAuthStorage = !args.appMode && shouldUseLocalAuthStorage(args);
+    // Same test as the AuthManager constructor: an empty token is no token
+    const useLocalAuthStorage = shouldUseLocalAuthStorage(
+      args,
+      Boolean(process.env.MS365_MCP_OAUTH_TOKEN)
+    );
     const storage = await createTokenCacheStorage({
       allowCommandStorage: useLocalAuthStorage,
       logProvider: useLocalAuthStorage,

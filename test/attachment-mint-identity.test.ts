@@ -112,7 +112,7 @@ describe('a minted ticket is redeemed as the identity that asked', () => {
   });
 
   it('refuses rather than minting a server-account ticket when the request has no token', async () => {
-    // What the real getToken() does with an empty MS365_MCP_OAUTH_TOKEN and no cached account.
+    // The real getToken() throws when it has no token to hand out.
     const result = await tool.execute(
       { target: MAIL_ATTACHMENT },
       ctx({

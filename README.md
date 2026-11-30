@@ -669,7 +669,7 @@ npx @softeria/ms-365-mcp-server --list-accounts
 
 ### Strict Account Pinning
 
-Headless stdio deployments can pin the local MSAL cache to one expected Microsoft account:
+Headless deployments that use the local MSAL cache can pin it to one expected Microsoft account:
 
 ```bash
 # Username matching is case-insensitive
@@ -687,10 +687,10 @@ Pinning is opt-in and local-MSAL only:
 - Supplying an empty pin value fails at startup instead of being ignored.
 - Username pins are compared case-insensitively; `homeAccountId` pins are exact.
 - If both pins are set, they must resolve to the same cached account.
-- Local stdio startup fails fast when the expected account is not in the token cache. Bootstrap by setting the pin, running `--login`, then starting the headless server.
+- When Graph calls use the local MSAL cache (stdio or `--http --trust-proxy-auth`, without BYOT or app mode), startup fails before listening if the expected account is not in that cache. Bootstrap by setting the pin, running `--login` with the same cache configuration, then starting the headless server.
 - Device-code and browser logins reject a missing or mismatched account before persisting the selected account or token cache.
 - Pinning collapses the effective MCP mode to single-account: the server does not advertise an `account` parameter and MCP instructions do not suggest account switching.
-- `--http`, `--obo`, and `MS365_MCP_OAUTH_TOKEN` use request-provided tokens for Graph calls, so account pins are warning-only in those modes. If HTTP auth tools are enabled, the pin still applies to those local MSAL helper flows.
+- Direct Graph bearer HTTP, OBO (`--obo`), and BYOT (`MS365_MCP_OAUTH_TOKEN`) do not use a local MSAL account for Graph calls, so pins do not guard those calls. If HTTP auth tools are enabled, the pin still applies to their local MSAL flows. App mode does not support account pins.
 - `--logout` clears all cached accounts, including the pinned account. For surgical cleanup, prefer `--remove-account <id>`.
 
 > **For MCP multiplexers (Legate, Governor):** Multi-account mode replaces the N-process pattern. Instead of spawning one server per account, a single instance handles all accounts via the `account` parameter, reducing tool duplication from N×110 to 110.
@@ -1361,7 +1361,7 @@ Protocol v1:
 - Stderr is captured and truncated in sanitized errors. Stdin and stdout payloads are never logged by the server.
 - Token-cache payloads can be large; wrappers should handle at least 256 KB values.
 
-Normal stateless HTTP Graph requests do not use local auth-cache storage. In HTTP mode, command storage is skipped at startup and per request unless local auth tools are explicitly enabled or a local account command such as `--login`, `--verify-login`, `--list-accounts`, `--select-account`, or `--logout` is used.
+HTTP with `--trust-proxy-auth` loads the configured command cache before listening when it uses the shared local MSAL account. Direct Graph bearer HTTP, OBO, BYOT, and app mode do not need that cache for Graph calls. Explicit local auth tools (`--enable-auth-tools`) and local account commands such as `--login`, `--verify-login`, `--list-accounts`, `--select-account`, and `--logout` still use the configured cache for their local MSAL flows.
 
 ## Azure Key Vault Integration
 

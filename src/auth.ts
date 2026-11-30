@@ -866,9 +866,9 @@ class AuthManager {
       expectedAccount?.expectedHomeAccountId
     );
 
-    const oauthTokenFromEnv = process.env.MS365_MCP_OAUTH_TOKEN;
-    this.oauthToken = oauthTokenFromEnv ?? null;
-    this.isOAuthMode = oauthTokenFromEnv != null;
+    // An empty MS365_MCP_OAUTH_TOKEN counts as unset
+    this.oauthToken = process.env.MS365_MCP_OAUTH_TOKEN || null;
+    this.isOAuthMode = this.oauthToken !== null;
   }
 
   /**

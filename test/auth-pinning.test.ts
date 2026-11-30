@@ -1,9 +1,11 @@
 import type { AccountInfo, Configuration } from '@azure/msal-node';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import AuthManager, { type ExpectedAccountOptions } from '../src/auth.js';
+import type { CommandOptions } from '../src/cli.js';
 import {
   getExpectedAccountInertWarning,
   shouldAssertExpectedAccountAtStartup,
+  shouldUseLocalAuthStorage,
 } from '../src/startup-pinning.js';
 
 vi.mock('../src/logger.js', () => ({
@@ -224,40 +226,41 @@ describe('strict expected account pinning', () => {
 });
 
 describe('expected account startup behavior', () => {
-  const pinnedAuth = {
-    hasExpectedAccount: () => true,
-    isOAuthModeEnabled: () => false,
-  };
+  const proxy = { http: true, trustProxyAuth: true };
+  const cases: Array<[string, CommandOptions, boolean, boolean, boolean, string | null]> = [
+    // mode, args, BYOT, use local storage, assert pin, inert warning
+    ['stdio', {}, false, true, true, null],
+    ['trusted proxy', proxy, false, true, true, null],
+    ['direct Graph bearer', { http: true }, false, false, false, '--http uses'],
+    ['OBO', { http: true, obo: true }, false, false, false, '--obo exchanges'],
+    ['stdio BYOT', {}, true, true, false, 'MS365_MCP_OAUTH_TOKEN'],
+    ['trusted proxy BYOT', proxy, true, false, false, 'MS365_MCP_OAUTH_TOKEN'],
+    ['app mode', { appMode: true }, false, false, false, '--app-mode'],
+    ['HTTP auth tools', { http: true, enableAuthTools: true }, false, true, false, '--http uses'],
+    ['HTTP local login', { http: true, login: true }, false, true, false, '--http uses'],
+    ['proxy local verify-login', { ...proxy, verifyLogin: true }, false, true, false, null],
+    ['stdio local removal', { removeAccount: 'personal.home' }, false, true, false, null],
+  ];
 
-  it('asserts pinned local stdio startup', () => {
-    expect(shouldAssertExpectedAccountAtStartup({}, pinnedAuth)).toBe(true);
-  });
+  it.each(cases)(
+    '%s: selects storage and checks the pin according to effective auth',
+    (_mode, args, byot, useStorage, assertPin, warningText) => {
+      const auth = { hasExpectedAccount: () => true, isOAuthModeEnabled: () => byot };
+      expect(shouldUseLocalAuthStorage(args, byot)).toBe(useStorage);
+      expect(shouldAssertExpectedAccountAtStartup(args, auth)).toBe(assertPin);
+      const warning = getExpectedAccountInertWarning(args, auth);
+      if (warningText === null) {
+        expect(warning).toBeNull();
+      } else {
+        expect(warning).toContain(warningText);
+      }
+    }
+  );
 
-  it('skips startup assertion and warns in HTTP mode', () => {
-    expect(shouldAssertExpectedAccountAtStartup({ http: true }, pinnedAuth)).toBe(false);
-    expect(getExpectedAccountInertWarning({ http: true }, pinnedAuth)).toContain('--http');
-  });
-
-  it('skips startup assertion and warns in OBO mode', () => {
-    expect(shouldAssertExpectedAccountAtStartup({ obo: true }, pinnedAuth)).toBe(false);
-    expect(getExpectedAccountInertWarning({ obo: true }, pinnedAuth)).toContain('--obo');
-  });
-
-  it('skips startup assertion and warns in BYOT mode', () => {
-    const byotAuth = {
-      hasExpectedAccount: () => true,
-      isOAuthModeEnabled: () => true,
-    };
-
-    expect(shouldAssertExpectedAccountAtStartup({}, byotAuth)).toBe(false);
-    expect(getExpectedAccountInertWarning({}, byotAuth)).toContain('MS365_MCP_OAUTH_TOKEN');
-  });
-
-  it('skips startup assertion for local account management commands', () => {
-    expect(shouldAssertExpectedAccountAtStartup({ login: true }, pinnedAuth)).toBe(false);
-    expect(shouldAssertExpectedAccountAtStartup({ verifyLogin: true }, pinnedAuth)).toBe(false);
-    expect(
-      shouldAssertExpectedAccountAtStartup({ removeAccount: 'personal.home' }, pinnedAuth)
-    ).toBe(false);
+  it('loads storage without asserting or warning when trusted proxy has no pin', () => {
+    const auth = { hasExpectedAccount: () => false, isOAuthModeEnabled: () => false };
+    expect(shouldUseLocalAuthStorage(proxy, false)).toBe(true);
+    expect(shouldAssertExpectedAccountAtStartup(proxy, auth)).toBe(false);
+    expect(getExpectedAccountInertWarning(proxy, auth)).toBeNull();
   });
 });
