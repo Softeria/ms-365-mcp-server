@@ -410,6 +410,27 @@ describe('read-mail-text tool', () => {
     );
   });
 
+  it('without folderId: search or filter reads across all folders', async () => {
+    const { graphRequest, ctx: c } = ctx(() => ({ value: [msg('A', 'x', 'body')] }));
+    const found = await tool.execute({ search: 'reversal', top: 5 }, c);
+    await tool.execute({ filter: 'receivedDateTime ge 2026-10-01T00:00:00Z' }, c);
+    expect(parse(found)[0].id).toBe('A');
+    const [search, filter] = graphRequest.mock.calls.map(([endpoint]) => endpoint as string);
+    expect(search).toMatch(/^\/me\/messages\?/);
+    expect(new URLSearchParams(search.split('?')[1]).get('$search')).toBe('"reversal"');
+    expect(new URLSearchParams(search.split('?')[1]).get('$top')).toBe('5');
+    expect(filter).toMatch(/^\/me\/messages\?/);
+    expect(graphRequest.mock.calls[0][1].headers).toEqual({
+      Prefer: 'outlook.body-content-type="text"',
+    });
+  });
+
+  it('without folderId: quotes-only search is refused, not widened to the whole mailbox', async () => {
+    const { graphRequest, ctx: c } = ctx(() => ({ value: [] }));
+    expect((await tool.execute({ search: '""' }, c)).isError).toBe(true);
+    expect(graphRequest).not.toHaveBeenCalled();
+  });
+
   it('keeps the quoted content of forwards', async () => {
     const { ctx: c } = ctx(() => ({
       value: [
@@ -521,6 +542,10 @@ describe('read-mail-text tool', () => {
       { folderId: 'inbox', search: '  ' },
       { folderId: 'inbox', filter: 'x', search: 'y' },
       { folderId: '' },
+      { top: 5 },
+      { search: ' ' },
+      { filter: 'x', search: 'y' },
+      { messageIds: ['a'], search: 'x' },
     ]) {
       expect(
         (await tool.execute(bad as Record<string, unknown>, c)).isError,

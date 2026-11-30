@@ -972,8 +972,9 @@ reserved: a body's own `⟦ ⟧` appear as `[ ]`, so text cannot pose as a marke
 Everything else — signatures, footers, whitespace, repeated links — is left as
 the message has it. `get-mail-message` returns the raw body.
 
-- `messageIds` (up to 20, one `$batch`), or `folderId` with optional `top`
-  (max 20), `filter` or `search`.
+- `messageIds` (up to 20, one `$batch`), or `search` or `filter` across all
+  folders, or `folderId` (that folder only, not its subfolders) with optional
+  `top` (max 20), `filter` or `search`.
 - Each message is cut to `maxChars` characters, default 3,000 (marked
   `truncated`): a page of 20 then fits the result limit, and a typical message
   is whole. Ticket systems that repeat their history in every update put the
