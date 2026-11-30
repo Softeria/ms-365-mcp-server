@@ -312,7 +312,10 @@ export function validateMailTextArgs(p: Record<string, unknown>): string | undef
     typeof v === 'number' && Number.isInteger(v) && v >= min && v <= max;
   const hasIds = p.messageIds !== undefined;
   const hasFolder = p.folderId !== undefined;
-  if (hasIds === hasFolder) return 'Give messageIds or folderId (exactly one).';
+  if (hasIds && hasFolder) return 'Give messageIds or folderId, not both.';
+  if (!hasIds && !hasFolder && p.search === undefined && p.filter === undefined) {
+    return 'Give messageIds, folderId, or a search or filter (all folders).';
+  }
   if (p.maxChars !== undefined && !isInt(p.maxChars, 1, MAIL_TEXT_MAX_INPUT_CHARS)) {
     return `maxChars must be an integer from 1 to ${MAIL_TEXT_MAX_INPUT_CHARS}.`;
   }
@@ -327,11 +330,11 @@ export function validateMailTextArgs(p: Record<string, unknown>): string | undef
     }
     if (ids.length > MAIL_TEXT_MAX_IDS) return `At most ${MAIL_TEXT_MAX_IDS} messageIds per call.`;
     if (p.top !== undefined || p.filter !== undefined || p.search !== undefined) {
-      return 'top, filter and search apply only with folderId.';
+      return 'top, filter and search cannot be combined with messageIds.';
     }
     return undefined;
   }
-  if (typeof p.folderId !== 'string' || !p.folderId.trim()) {
+  if (hasFolder && (typeof p.folderId !== 'string' || !p.folderId.trim())) {
     return 'folderId must be a non-empty string.';
   }
   if (p.top !== undefined && !isInt(p.top, 1, MAIL_TEXT_MAX_TOP)) {
