@@ -14,6 +14,7 @@
  * conditions so both call sites apply them identically.
  */
 import logger from '../logger.js';
+import { getDefaultTimezone } from './default-timezone.js';
 
 /** The query contract fields of an endpoints.json entry. */
 export interface QueryParamConfig {
@@ -161,8 +162,10 @@ export const CONFIRM_PARAM_DESCRIPTION =
 export const IF_MATCH_PARAM_DESCRIPTION =
   'Optional ETag for a conditional write. Use the ETag from your last read of the same item (the eTag field, or the ETag response header when includeHeaders=true); if it is stale, Graph returns 412 and does not apply the change.';
 
-export const TIMEZONE_PARAM_DESCRIPTION =
-  'IANA timezone name (e.g., "America/New_York", "Europe/London", "Asia/Tokyo") for calendar event times. If not specified, times are returned in UTC.';
+export function getTimezoneParamDescription(): string {
+  const zone = getDefaultTimezone() ?? 'UTC';
+  return `IANA timezone name (e.g., "America/New_York", "Europe/London", "Asia/Tokyo") for calendar event times. If not specified, times are returned in ${zone}.`;
+}
 
 export const EXPAND_EXTENDED_PROPERTIES_PARAM_DESCRIPTION =
   'When true, expands singleValueExtendedProperties on each event. Use this to retrieve custom extended properties (e.g., sync metadata) stored on calendar events.';

@@ -61,6 +61,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_AUTH_CACHE_COMMAND;
     delete process.env.MS365_MCP_BLOB_OUTPUT;
     delete process.env.MS365_MCP_STRICT_PARAMS;
+    delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
   });
@@ -76,6 +77,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_ENABLE_MCP_APPS;
     delete process.env.MS365_MCP_BLOB_OUTPUT;
     delete process.env.MS365_MCP_STRICT_PARAMS;
+    delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
   });
@@ -135,6 +137,33 @@ describe('CLI Module', () => {
         commanderMocks.mockCommand.opts.mockReturnValue({ discovery: true, eagerTools });
         expect(() => parseArgs()).toThrow('non-empty exact tool names');
       }
+    });
+  });
+
+  describe('--default-timezone', () => {
+    it('folds the flag into the env var, over a value already there', () => {
+      process.env.MS365_MCP_DEFAULT_TIMEZONE = 'Asia/Tokyo';
+      commanderMocks.mockCommand.opts.mockReturnValue({ defaultTimezone: ' Europe/Zurich ' });
+      parseArgs();
+      expect(process.env.MS365_MCP_DEFAULT_TIMEZONE).toBe('Europe/Zurich');
+    });
+
+    it('refuses to start on a zone that is not an IANA name, from the flag or the env var', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ defaultTimezone: 'Central Europe' });
+      expect(() => parseArgs()).toThrow('not an IANA time zone name');
+
+      commanderMocks.mockCommand.opts.mockReturnValue({});
+      process.env.MS365_MCP_DEFAULT_TIMEZONE = 'W. Europe Standard Time';
+      expect(() => parseArgs()).toThrow('not an IANA time zone name');
+    });
+
+    it('refuses an empty flag but takes an empty env var as unset', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ defaultTimezone: ' ' });
+      expect(() => parseArgs()).toThrow('--default-timezone was provided but is empty');
+
+      commanderMocks.mockCommand.opts.mockReturnValue({});
+      process.env.MS365_MCP_DEFAULT_TIMEZONE = '';
+      expect(() => parseArgs()).not.toThrow();
     });
   });
 
