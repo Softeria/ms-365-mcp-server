@@ -13,7 +13,7 @@ import {
   getFetchAllPagesParamDescription,
   getAccountParamDescription,
   CONFIRM_PARAM_DESCRIPTION,
-  TIMEZONE_PARAM_DESCRIPTION,
+  getTimezoneParamDescription,
   EXPAND_EXTENDED_PROPERTIES_PARAM_DESCRIPTION,
   getAcceptParamDescription,
   IF_MATCH_PARAM_DESCRIPTION,
@@ -257,7 +257,7 @@ export function describeToolSchema(
       name: 'timezone',
       in: 'Query',
       required: false,
-      description: TIMEZONE_PARAM_DESCRIPTION,
+      description: getTimezoneParamDescription(),
       schema: { type: 'string' },
     });
   }

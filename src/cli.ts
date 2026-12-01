@@ -5,6 +5,7 @@ import { fileURLToPath } from 'url';
 import { readEnabledToolsFromFile } from './lib/enabled-tools-file.js';
 import { assertSignoffMarkersVisible } from './lib/message-signoff.js';
 import { assertUploadDirsAbsolute } from './lib/upload-dirs.js';
+import { assertDefaultTimezoneValid, DEFAULT_TIMEZONE_ENV } from './lib/default-timezone.js';
 import { getCombinedPresetPattern, listPresets, presetRequiresOrgMode } from './tool-categories.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -157,6 +158,10 @@ program
     '--strict-params',
     'Reject tool calls that contain unrecognized parameters instead of silently dropping them. Off by default. Equivalent env var: MS365_MCP_STRICT_PARAMS=true.'
   )
+  .option(
+    '--default-timezone <zone>',
+    'IANA time zone (e.g. Europe/Zurich) that calendar tools return times in when a call has no timezone parameter. Without it, they return UTC. Equivalent env var: MS365_MCP_DEFAULT_TIMEZONE.'
+  )
   .addOption(
     // DEPRECATED: kept only so existing deployments that set --base-url or
     // MS365_MCP_BASE_URL do not crash at startup. Use --public-url /
@@ -222,6 +227,7 @@ export interface CommandOptions {
   allowUnauthenticatedDiscovery?: boolean;
   enableMcpApps?: boolean;
   strictParams?: boolean;
+  defaultTimezone?: string;
   publicUrl?: string;
   /** @deprecated use publicUrl */
   baseUrl?: string;
@@ -252,6 +258,14 @@ export function parseArgs(): CommandOptions {
   // with one that renders as empty text - html sends would look unsigned.
   assertSignoffMarkersVisible();
   assertUploadDirsAbsolute();
+  // Same fold for the default time zone, which graph-tools.ts reads per calendar call
+  if (typeof options.defaultTimezone === 'string') {
+    if (options.defaultTimezone.trim() === '') {
+      throw new Error('--default-timezone was provided but is empty.');
+    }
+    process.env[DEFAULT_TIMEZONE_ENV] = options.defaultTimezone.trim();
+  }
+  assertDefaultTimezoneValid();
 
   if (options.listPresets) {
     const presets = listPresets();

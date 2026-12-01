@@ -64,9 +64,10 @@ import {
   paginationAllowed,
   positiveIntFromEnv,
   SKIPTOKEN_PARAM_DESCRIPTION,
-  TIMEZONE_PARAM_DESCRIPTION,
+  getTimezoneParamDescription,
   IF_MATCH_PARAM_DESCRIPTION,
 } from './lib/param-descriptions.js';
+import { getDefaultTimezone } from './lib/default-timezone.js';
 import { describePathParam } from './lib/path-params.js';
 import { queryParameterSchema } from './lib/query-parameter-schema.js';
 import {
@@ -3758,10 +3759,13 @@ async function executeGraphTool(
 
     const preferValues: string[] = [];
 
-    // Handle timezone parameter for calendar endpoints
-    if (config?.supportsTimezone && params.timezone) {
-      preferValues.push(`outlook.timezone="${params.timezone}"`);
-      logger.info(`Setting timezone preference: outlook.timezone="${params.timezone}"`);
+    // Handle timezone parameter for calendar endpoints. Blank or non-string (discovery
+    // passes raw values) counts as not given, so the server default applies.
+    const callTimezone = typeof params.timezone === 'string' ? params.timezone.trim() : '';
+    const timezone = config?.supportsTimezone ? callTimezone || getDefaultTimezone() : undefined;
+    if (timezone) {
+      preferValues.push(`outlook.timezone="${timezone}"`);
+      logger.info(`Setting timezone preference: outlook.timezone="${timezone}"`);
     }
 
     const bodyFormat = process.env.MS365_MCP_BODY_FORMAT || 'text';
@@ -4494,7 +4498,7 @@ function registerGraphToolWithMcp(
 
   // Add timezone parameter for calendar endpoints that support it
   if (endpointConfig?.supportsTimezone) {
-    paramSchema['timezone'] = z.string().optional().describe(TIMEZONE_PARAM_DESCRIPTION);
+    paramSchema['timezone'] = z.string().optional().describe(getTimezoneParamDescription());
   }
 
   // Add expandExtendedProperties parameter for calendar endpoints that support it
@@ -4650,7 +4654,8 @@ export function registerGraphTools(
   const definitionBudget = getToolDefinitionBudget();
   // Keys the fit cache, so a process that flips one of these (tests do) never reuses a
   // stale fit. Mirror every env read the schema build makes: budget, account list,
-  // fetchAllPages presence (MS365_MCP_ALLOW_PAGINATION) and its page cap.
+  // fetchAllPages presence (MS365_MCP_ALLOW_PAGINATION), its page cap and the default time
+  // zone named in the timezone description.
   const budgetContext: ToolBudgetContext = {
     definitionBudget,
     schemaFingerprint: [
@@ -4658,6 +4663,7 @@ export function registerGraphTools(
       multiAccount ? accountNames.join('\0') : '',
       paginationAllowed(),
       getMaxPages(),
+      getDefaultTimezone() ?? '',
     ].join('|'),
   };
   const prunedForBudget: PrunedForBudget[] = [];

@@ -893,6 +893,8 @@ When running as an MCP server, the following options can be used:
                   and a mail draft review, in hosts that support them (see "MCP Apps" above)
 --strict-params   Reject tool calls containing unrecognized parameters with an MCP tool error instead
                   of silently dropping them (off by default). Equivalent env var: MS365_MCP_STRICT_PARAMS=true
+--default-timezone <zone> IANA time zone (e.g. Europe/Zurich) that calendar tools return times in when
+                  a call has no timezone parameter (default: UTC). Equivalent env var: MS365_MCP_DEFAULT_TIMEZONE
 --public-url <url> Public base URL for OAuth when behind a reverse proxy (see Open WebUI section and docs/deployment.md)
 ```
 
@@ -922,6 +924,7 @@ Environment variables:
 - `MS365_MCP_BLOB_OUTPUT=true|1`: File download tools (`download-bytes`, `get-mail-message-mime`, `get-shared-mailbox-message-mime`, `get-mail-attachment-content`, `get-shared-mailbox-attachment-content`) answer a short JSON text block (`name`, `contentType`, `size`) and an MCP `EmbeddedResource` with `BlobResourceContents` (`uri`, `mimeType`, `blob`) instead of base64 JSON in text. The `uri`'s last segment is the optional `fileName` argument. Default: off. Alternative to the --blob-output flag.
 - `MS365_MCP_BLOB_MAX_BYTES=<n>`: With blob output on, the largest file a download tool reads (positive integer, default `5242880`). The server stops reading past it and answers an error naming the limit.
 - `MS365_MCP_BODY_FORMAT=html`: Return email bodies as HTML instead of plain text (default: text)
+- `MS365_MCP_DEFAULT_TIMEZONE=<zone>`: IANA time zone, e.g. `Europe/Zurich`, that calendar tools return times in when a call has no `timezone` (alternative to --default-timezone). It applies to every tool that takes `timezone` and only to the times in the response; a `timezone` in the call still wins, and `graph-batch` sub-requests are not covered. Default: UTC. Names are case-sensitive, and the server refuses to start on one that is not an IANA `Area/Location` name or `UTC` (Windows names such as `W. Europe Standard Time` are not accepted here).
 - `MS365_MCP_OBO_ALLOWED_TENANTS=<ids>` / `MS365_MCP_OBO_ALLOWED_USERS=<ids>`: With `--obo`, only callers whose token `tid` (tenant id) / `oid` (user object id) is listed may use the server; others get 403 before any On-Behalf-Of exchange. Comma or space separated; unset = everyone. The claims are read without verifying the signature, which Entra verifies during the exchange, so a token that lies about them still gets no Graph token. A token Entra rejects at the exchange (bad signature, expired, wrong audience, consent needed) gets 401 with a `WWW-Authenticate` challenge so the client signs in again
 - `MS365_MCP_READ_MAIL_TEXT_MAX_CHARS=<n>`: Largest result `read-mail-text` returns, in characters (default `80000`). A larger result is refused whole, naming the largest messages, rather than cut (see Reading Mail as Clean Text below)
 - `MS365_MCP_MESSAGE_SIGNOFF_PREFIX=<text>`: Signoff prepended to outgoing messages so recipients can tell they were agent-sent, e.g. `🤖`. Default: none. CLI equivalent: `--message-signoff-prefix <text>` (see Message Signoff below)
