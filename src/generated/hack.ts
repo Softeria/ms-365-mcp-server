@@ -38,7 +38,7 @@ export class Zodios {
         );
 
         if (!existing) {
-          const description = describePathParam(pathParam);
+          const description = describePathParam(pathParam, endpoint.path);
           const newParam: Parameter = {
             name: pathParam,
             type: 'Path',
@@ -54,7 +54,7 @@ export class Zodios {
         // spelled in kebab-case so it does not even match the name callers must send.
         // Upgrade those; any real upstream description is left alone.
         if (existing.type === 'Path' && isPathParamStub(existing)) {
-          const description = describePathParam(existing.name);
+          const description = describePathParam(existing.name, endpoint.path);
           existing.description = description;
           existing.schema = z.string().describe(description);
         }

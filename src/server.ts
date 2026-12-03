@@ -407,6 +407,7 @@ class MicrosoftGraphServer {
           readOnly: Boolean(this.options.readOnly),
           multiAccount: this.multiAccount,
           attachmentUrlsEnabled: Boolean(this.options.http && this.options.enableAttachmentUrls),
+          toolsFiltered: Boolean(this.options.enabledTools || this.options.allowedScopes),
         }),
         maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
         // The tool set is fixed for the life of a server, so no list ever changes

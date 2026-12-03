@@ -25,6 +25,30 @@ describe('describePathParam', () => {
     expect(describePathParam('todoTaskListId')).toContain('todo task list');
   });
 
+  it('says a /users/{user-id} segment takes a userPrincipalName too', () => {
+    expect(describePathParam('userId', '/users/:userId/calendarView')).toBe(
+      "Value for the 'userId' path segment. Pass it under the name 'userId', not as 'id'. " +
+        "Use the user's userPrincipalName (such as anna@contoso.com) or the 'id' field of " +
+        'the user object.'
+    );
+    expect(describePathParam('userId', '/users/:userId')).toContain('userPrincipalName');
+  });
+
+  it('keeps the id-only text for a userId outside /users/{user-id}', () => {
+    const adhoc = "/me/adhocCalls/getAllTranscripts(userId=':userId',startDateTime=:startDateTime)";
+    expect(describePathParam('userId', adhoc)).not.toContain('userPrincipalName');
+    expect(describePathParam('userId')).not.toContain('userPrincipalName');
+    expect(describePathParam('userId', '/users/:userId1/x')).not.toContain('userPrincipalName');
+    expect(describePathParam('userId', '/x/users/:userId')).not.toContain('userPrincipalName');
+    // Live-tested: presence by userPrincipalName is 200 with availability PresenceUnknown
+    expect(describePathParam('userId', '/users/:userId/presence')).not.toContain(
+      'userPrincipalName'
+    );
+    expect(describePathParam('messageId', '/users/:userId/messages/:messageId')).not.toContain(
+      'userPrincipalName'
+    );
+  });
+
   // 'address' is an A1 range, 'q' is search text, 'index' selects a position — none are
   // ids fetched beforehand, so the description must not claim a source.
   it.each(['address', 'q', 'index', 'sideIndex'])(
@@ -73,6 +97,22 @@ describe('generated client path parameters', () => {
       "Value for the 'messageId' path segment. Pass it under the name 'messageId', not as " +
         "'id'. Use the 'id' field of the message object as returned by Microsoft Graph."
     );
+  });
+
+  it('offers the userPrincipalName on every /users/{user-id} tool and nowhere else', () => {
+    const userIds = pathParams.filter((p) => p.name === 'userId');
+    expect(userIds.length).toBeGreaterThan(20);
+    for (const p of userIds) {
+      const path = api.endpoints.find((e) => e.alias === p.alias)!.path;
+      expect(p.description?.includes('userPrincipalName'), p.alias).toBe(
+        (path === '/users/:userId' || path.startsWith('/users/:userId/')) &&
+          p.alias !== 'get-user-presence'
+      );
+    }
+    const others = pathParams.filter(
+      (p) => p.name !== 'userId' && p.description?.includes('userPrincipalName')
+    );
+    expect(others.map((p) => `${p.alias}.${p.name}`)).toEqual([]);
   });
 
   // get-excel-range.address is an A1 range the caller composes, not an id to look up.

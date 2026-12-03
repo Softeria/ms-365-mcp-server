@@ -10,12 +10,25 @@
  *
  * Keep this in one place so both synthesis sites stay in sync.
  */
-export function describePathParam(pathParamName: string): string {
+export function describePathParam(pathParamName: string, path?: string): string {
   const match = /^(.*?)Id(\d*)$/.exec(pathParamName);
   if (match && match[1]) {
     const base =
       `Value for the '${pathParamName}' path segment. ` +
       `Pass it under the name '${pathParamName}', not as 'id'. `;
+
+    // Graph takes either in /users/{id | userPrincipalName}. Not for a userId elsewhere
+    // (getAllTranscripts(userId=...) needs the object id), and not for presence, which
+    // answers a userPrincipalName with 200 and PresenceUnknown.
+    const usersSegment = `/users/:${pathParamName}`;
+    const underUsers = path === usersSegment || path?.startsWith(`${usersSegment}/`);
+    if (underUsers && !path?.endsWith('/presence')) {
+      return (
+        base +
+        `Use the user's userPrincipalName (such as anna@contoso.com) or the 'id' field of ` +
+        `the user object.`
+      );
+    }
 
     // A numeric suffix means the path names the same resource type twice — in
     // /messages/:chatMessageId/replies/:chatMessageId1 the numbered one is the reply, not
