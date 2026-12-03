@@ -36,6 +36,16 @@ describe('buildMcpServerInstructions', () => {
     }
   );
 
+  it.each([false, true])(
+    'warns about tools that are not enabled only under a tool filter (discovery=%s)',
+    (discovery) => {
+      const filtered = buildMcpServerInstructions({ ...baseCtx, discovery, toolsFiltered: true });
+      expect(filtered).toContain('if a description mentions a tool that is not available here');
+      const all = buildMcpServerInstructions({ ...baseCtx, discovery });
+      expect(all).not.toContain('Tools are filtered');
+    }
+  );
+
   it('does not suggest account switching when multiAccount is false', () => {
     const s = buildMcpServerInstructions({ ...baseCtx, discovery: false, multiAccount: false });
     expect(s).not.toContain('Multiple accounts');

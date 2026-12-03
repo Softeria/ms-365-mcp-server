@@ -4413,7 +4413,7 @@ function registerGraphToolWithMcp(
   for (const match of pathParamMatches) {
     const pathParamName = match[1];
     if (!(pathParamName in paramSchema)) {
-      paramSchema[pathParamName] = z.string().describe(describePathParam(pathParamName));
+      paramSchema[pathParamName] = z.string().describe(describePathParam(pathParamName, tool.path));
     }
   }
 

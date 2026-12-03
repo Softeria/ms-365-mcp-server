@@ -168,8 +168,18 @@ describe('protocol eras over HTTP', () => {
     expect(schemas(modernTools)).toEqual(schemas(legacyTools));
 
     expect(legacy.getInstructions()).toBeTruthy();
+    expect(legacy.getInstructions()).not.toContain('Tools are filtered');
     expect(modern.getInstructions()).toBe(legacy.getInstructions());
   });
+
+  it.each([{ enabledTools: 'mail' }, { allowedScopes: 'Mail.Read' }])(
+    'tells the model that tools are filtered under %o',
+    async (filter) => {
+      await start(filter);
+      const client = await connect('modern', 'T');
+      expect(client.getInstructions()).toContain('Tools are filtered on this server');
+    }
+  );
 
   it('answers raw 2025 POSTs with plain JSON and no session id (#619)', async () => {
     await start({ enabledTools: ENABLED });

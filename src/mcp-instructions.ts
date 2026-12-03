@@ -5,6 +5,8 @@ export type McpInstructionsContext = {
   readOnly: boolean;
   multiAccount: boolean;
   attachmentUrlsEnabled?: boolean;
+  /** A tool filter (--enabled-tools, its file, --preset or --allowed-scopes) is in effect. */
+  toolsFiltered?: boolean;
 };
 
 function buildGeneralMcpInstructions(opts: McpInstructionsContext): string {
@@ -29,6 +31,10 @@ function buildGeneralMcpInstructions(opts: McpInstructionsContext): string {
   else
     parts.push(
       'Mail reply, reply-all and forward tools (including their drafts and shared mailboxes): Graph puts comment into an HTML body, so plain-text line breaks are usually lost; use <br> for line breaks or <p> for paragraphs.'
+    );
+  if (opts.toolsFiltered)
+    parts.push(
+      'Tools are filtered on this server: if a description mentions a tool that is not available here, do not call it.'
     );
   if (opts.multiAccount)
     parts.push('Multiple accounts: pass the account parameter when required (see list-accounts).');
