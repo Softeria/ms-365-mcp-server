@@ -2,6 +2,7 @@ import type { AccountInfo, Configuration, ICachePlugin, TokenCacheContext } from
 import { AuthError, PublicClientApplication } from '@azure/msal-node';
 import logger from './logger.js';
 import { describeText } from './lib/log-safe.js';
+import { ACCOUNT_ALLOWED_SCOPES_SOURCE, ANY_OTHER_ACCOUNT } from './lib/account-allowed-scopes.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -745,6 +746,8 @@ interface AuthManagerCreateOptions {
   storage?: TokenCacheStorage;
   /** --app-mode: client-credentials tokens instead of a signed-in account. */
   appMode?: boolean;
+  /** --account-allowed-scopes, parsed: each named account's scope ceiling. */
+  accountAllowedScopes?: Map<string, string[]>;
 }
 
 /**
@@ -836,6 +839,8 @@ class AuthManager {
   private loginPersistence: { homeAccountId: string; message: string } | null;
   private appClient: AppTokenClient | null = null;
   private appSecrets: AppSecrets | null = null;
+  /** --account-allowed-scopes: keyed by lowercased email or homeAccountId. */
+  private accountAllowedScopes: Map<string, string[]> | null = null;
 
   constructor(
     config: Configuration,
@@ -893,6 +898,7 @@ class AuthManager {
       options.storage ??
       (await createTokenCacheStorage({ allowCommandStorage: false, logProvider: true }));
     const authManager = new AuthManager(config, scopes, expectedAccount, storage);
+    authManager.setAccountAllowedScopes(options.accountAllowedScopes);
     if (options.appMode) {
       authManager.appClient = new AppTokenClient(secrets);
       authManager.appSecrets = secrets;
@@ -902,6 +908,75 @@ class AuthManager {
 
   isAppMode(): boolean {
     return this.appClient !== null;
+  }
+
+  /**
+   * Sets each named account's scope ceiling (--account-allowed-scopes). One server can then
+   * hold accounts that consented to different scopes: a personal account next to a work
+   * account signed in with work-only scopes such as Mail.Read.Shared, which Microsoft
+   * refuses for personal accounts. Accounts not named keep the server's scopes.
+   */
+  setAccountAllowedScopes(allowances: Map<string, string[]> | undefined): void {
+    this.accountAllowedScopes = allowances && allowances.size > 0 ? allowances : null;
+    this.accessToken = null;
+    this.tokenExpiry = null;
+  }
+
+  /** The account's own entry, else the `*` entry for accounts not named, else none. */
+  private accountAllowance(account: AccountInfo): string[] | null {
+    if (!this.accountAllowedScopes) return null;
+    const byName = account.username
+      ? this.accountAllowedScopes.get(account.username.toLowerCase())
+      : undefined;
+    return (
+      byName ??
+      this.accountAllowedScopes.get(account.homeAccountId.toLowerCase()) ??
+      this.accountAllowedScopes.get(ANY_OTHER_ACCOUNT) ??
+      null
+    );
+  }
+
+  /** The server's scopes this account may request: all of them unless it has a ceiling. */
+  scopesForAccount(account: AccountInfo): string[] {
+    const allowance = this.accountAllowance(account);
+    if (!allowance) return this.scopes;
+    const covered = new Set(collapseScopeHierarchy(allowance));
+    return this.scopes.filter((scope) => covered.has(scope));
+  }
+
+  /**
+   * What a silent request for this account asks for. An account whose ceiling leaves none of
+   * the server's scopes is refused here rather than sent to MSAL with an empty list.
+   */
+  private silentScopesFor(account: AccountInfo): string[] {
+    const scopes = this.scopesForAccount(account);
+    if (scopes.length === 0 && this.scopes.length > 0) {
+      throw new Error(
+        `Account '${this.describeAccount(account)}' is allowed none of the scopes this server requests (${ACCOUNT_ALLOWED_SCOPES_SOURCE}).`
+      );
+    }
+    return scopes;
+  }
+
+  /**
+   * The scopes a tool needs that this account's ceiling leaves out, or [] when the account
+   * has no ceiling or one of the tool's scope groups fits it. Only groups the server itself
+   * requests count, so an alternative this server never asks for is not held against the
+   * account.
+   */
+  missingScopesForAccount(account: AccountInfo, scopeGroups: string[][]): string[] {
+    if (!this.accountAllowance(account) || scopeGroups.length === 0) return [];
+    const server = new Set(collapseScopeHierarchy(this.scopes));
+    const requestable = scopeGroups.filter((group) => group.every((scope) => server.has(scope)));
+    if (requestable.length === 0) return [];
+    const allowed = new Set(collapseScopeHierarchy(this.scopesForAccount(account)));
+    let closest: string[] | undefined;
+    for (const group of requestable) {
+      const missing = group.filter((scope) => !allowed.has(scope));
+      if (missing.length === 0) return [];
+      if (!closest || missing.length < closest.length) closest = missing;
+    }
+    return closest ?? [];
   }
 
   /** The secrets app mode was set up with, so the server does not load them a second way. */
@@ -1294,7 +1369,7 @@ class AuthManager {
     if (currentAccount) {
       const silentRequest = {
         account: currentAccount,
-        scopes: this.scopes,
+        scopes: this.silentScopesFor(currentAccount),
       };
 
       try {
@@ -1702,9 +1777,13 @@ class AuthManager {
    *  3. If identifier is empty/undefined AND only 1 account exists → auto-select
    *  4. If identifier is empty/undefined AND multiple accounts → use selectedAccountId or throw
    *
+   * The token is requested with the account's own scopes (see scopesForAccount). With
+   * `scopeGroups` (a tool's alternative scope sets), an account whose ceiling fits none of
+   * them is refused before any token is fetched, naming the scopes it lacks.
+   *
    * @returns The access token string.
    */
-  async getTokenForAccount(identifier?: string): Promise<string> {
+  async getTokenForAccount(identifier?: string, scopeGroups?: string[][]): Promise<string> {
     if (this.appClient) {
       if (identifier) {
         throw new Error(
@@ -1773,9 +1852,18 @@ class AuthManager {
       }
     }
 
+    const missing = scopeGroups ? this.missingScopesForAccount(targetAccount, scopeGroups) : [];
+    if (missing.length > 0) {
+      throw new Error(
+        `Account '${this.describeAccount(targetAccount)}' is not allowed ${missing.join(', ')}, ` +
+          `which this tool needs: its scopes are limited by ${ACCOUNT_ALLOWED_SCOPES_SOURCE}. ` +
+          `Use another account, or allow the scopes for this account and sign it in again with them.`
+      );
+    }
+
     const silentRequest = {
       account: targetAccount,
-      scopes: this.scopes,
+      scopes: this.silentScopesFor(targetAccount),
     };
 
     try {
