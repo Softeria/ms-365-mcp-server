@@ -693,6 +693,33 @@ Pinning is opt-in and local-MSAL only:
 - Direct Graph bearer HTTP, OBO (`--obo`), and BYOT (`MS365_MCP_OAUTH_TOKEN`) do not use a local MSAL account for Graph calls, so pins do not guard those calls. If HTTP auth tools are enabled, the pin still applies to their local MSAL flows. App mode does not support account pins.
 - `--logout` clears all cached accounts, including the pinned account. For surgical cleanup, prefer `--remove-account <id>`.
 
+### Different Scopes per Account
+
+Every account in one server normally requests the same scopes. That breaks a mix such as a personal account next to a work account with shared mailboxes: Microsoft refuses `Mail.Read.Shared` and the other work-only scopes for personal accounts (`invalid_scope`), so in `--org-mode` the personal account can neither sign in nor get a token.
+
+`--account-allowed-scopes` (or `MS365_MCP_ACCOUNT_ALLOWED_SCOPES`) gives named accounts a narrower ceiling. It is a JSON object from an account (email or `homeAccountId`) to its scopes, as a space-separated string or an array:
+
+```bash
+SCOPES='User.Read Mail.ReadWrite Mail.Send Calendars.ReadWrite Contacts.ReadWrite'
+
+# Sign each account in with the scopes it may hold
+npx @softeria/ms-365-mcp-server --org-mode --preset outlook,work \
+  --allowed-scopes "$SCOPES" --login                                   # me@outlook.com
+npx @softeria/ms-365-mcp-server --org-mode --preset outlook,work \
+  --allowed-scopes "$SCOPES Mail.Read.Shared Mail.Send.Shared" --login # me@contoso.com
+
+# Serve both; the personal account keeps to its own scopes
+npx @softeria/ms-365-mcp-server --org-mode --preset outlook,work \
+  --allowed-scopes "$SCOPES Mail.Read.Shared Mail.Send.Shared" \
+  --account-allowed-scopes "{\"me@outlook.com\": \"$SCOPES\"}"
+```
+
+- Tokens for a named account request only the server's scopes that its entry covers (`Mail.ReadWrite` covers `Mail.Read`, as in `--allowed-scopes`). The entry only narrows: a scope the server does not request is never added.
+- A tool none of whose scope sets fits the account is refused for that account before any Graph call, naming the missing scopes. The same tool still runs for other accounts.
+- Accounts that are not named keep every scope, so existing setups are unchanged. Keys match case-insensitively; malformed JSON or an entry without scopes fails at startup.
+- Sign-in is not per account: `--login` requests the server's scopes, so sign an account in with an `--allowed-scopes` that matches its entry, as above.
+- It applies to accounts in the local MSAL cache; bearer-token, OBO and app mode do not use those accounts.
+
 > **For MCP multiplexers (Legate, Governor):** Multi-account mode replaces the N-process pattern. Instead of spawning one server per account, a single instance handles all accounts via the `account` parameter, reducing tool duplication from N×110 to 110.
 
 ## Tool Presets
