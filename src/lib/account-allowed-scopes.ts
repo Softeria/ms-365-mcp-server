@@ -2,6 +2,9 @@ export const ACCOUNT_ALLOWED_SCOPES_ENV = 'MS365_MCP_ACCOUNT_ALLOWED_SCOPES';
 
 export const ACCOUNT_ALLOWED_SCOPES_SOURCE = `--account-allowed-scopes / ${ACCOUNT_ALLOWED_SCOPES_ENV}`;
 
+/** The key whose scopes apply to every account without an entry of its own. */
+export const ANY_OTHER_ACCOUNT = '*';
+
 function splitScopes(value: string): string[] {
   return Array.from(new Set(value.trim().split(/\s+/).filter(Boolean)));
 }
@@ -10,7 +13,7 @@ function splitScopes(value: string): string[] {
  * Parses --account-allowed-scopes / MS365_MCP_ACCOUNT_ALLOWED_SCOPES: a JSON object from an
  * account (its email or homeAccountId) to the scopes that account may use, written as a
  * whitespace-separated string or an array. Keys are lowercased, so they match
- * case-insensitively.
+ * case-insensitively; the key `*` covers every account without an entry of its own.
  *
  * Returns undefined when unset and throws on anything malformed, so a typo never silently
  * leaves an account with the server's full scopes.

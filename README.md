@@ -716,7 +716,8 @@ npx @softeria/ms-365-mcp-server --org-mode --preset outlook,work \
 
 - Tokens for a named account request only the server's scopes that its entry covers (`Mail.ReadWrite` covers `Mail.Read`, as in `--allowed-scopes`). The entry only narrows: a scope the server does not request is never added.
 - A tool none of whose scope sets fits the account is refused for that account before any Graph call, naming the missing scopes. The same tool still runs for other accounts.
-- Accounts that are not named keep every scope, so existing setups are unchanged. Keys match case-insensitively; malformed JSON or an entry without scopes fails at startup.
+- The key `*` sets the ceiling for every account without an entry of its own, e.g. `{"*": "$SCOPES", "me@contoso.com": "$SCOPES Mail.Read.Shared Mail.Send.Shared"}`: accounts signed in later start on the narrower set.
+- Without a `*` entry, accounts that are not named keep every scope, so existing setups are unchanged. Keys match case-insensitively; malformed JSON or an entry without scopes fails at startup.
 - Sign-in is not per account: `--login` requests the server's scopes, so sign an account in with an `--allowed-scopes` that matches its entry, as above.
 - It applies to accounts in the local MSAL cache; bearer-token, OBO and app mode do not use those accounts.
 

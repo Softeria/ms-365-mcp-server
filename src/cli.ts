@@ -82,7 +82,7 @@ program
   )
   .option(
     '--account-allowed-scopes <json>',
-    'Limit what individual signed-in accounts may use: a JSON object from an account (email or homeAccountId) to its scopes, e.g. {"me@outlook.com":"User.Read Mail.Read"}. Tokens for that account request only those scopes, and tools needing others are refused for it. Accounts not named keep every scope. Equivalent env var: MS365_MCP_ACCOUNT_ALLOWED_SCOPES.'
+    'Limit what individual signed-in accounts may use: a JSON object from an account (email or homeAccountId) to its scopes, e.g. {"me@outlook.com":"User.Read Mail.Read"}; the key "*" covers every account without an entry. Tokens for that account request only those scopes, and tools needing others are refused for it. Accounts not covered keep every scope. Equivalent env var: MS365_MCP_ACCOUNT_ALLOWED_SCOPES.'
   )
   .option(
     '--user-fields <fields>',

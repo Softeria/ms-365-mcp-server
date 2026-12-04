@@ -102,6 +102,15 @@ describe('per-account scopes', () => {
     expect(auth.scopesForAccount(work)).toEqual(['User.Read']);
   });
 
+  it('gives accounts without an entry the * ceiling', () => {
+    const { auth } = createAuth(
+      JSON.stringify({ '*': PERSONAL_SCOPES, 'me@contoso.com': SERVER_SCOPES.join(' ') })
+    );
+
+    expect(auth.scopesForAccount(personal)).toEqual(['User.Read', 'Mail.ReadWrite', 'Mail.Send']);
+    expect(auth.scopesForAccount(work)).toEqual(SERVER_SCOPES);
+  });
+
   it('lets a higher scope cover a lower one the server requests', () => {
     const auth = new AuthManager(msalConfig, ['User.Read', 'Mail.Read']);
     auth.setAccountAllowedScopes(

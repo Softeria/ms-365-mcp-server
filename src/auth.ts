@@ -2,7 +2,7 @@ import type { AccountInfo, Configuration, ICachePlugin, TokenCacheContext } from
 import { AuthError, PublicClientApplication } from '@azure/msal-node';
 import logger from './logger.js';
 import { describeText } from './lib/log-safe.js';
-import { ACCOUNT_ALLOWED_SCOPES_SOURCE } from './lib/account-allowed-scopes.js';
+import { ACCOUNT_ALLOWED_SCOPES_SOURCE, ANY_OTHER_ACCOUNT } from './lib/account-allowed-scopes.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
 import path from 'path';
@@ -922,12 +922,18 @@ class AuthManager {
     this.tokenExpiry = null;
   }
 
+  /** The account's own entry, else the `*` entry for accounts not named, else none. */
   private accountAllowance(account: AccountInfo): string[] | null {
     if (!this.accountAllowedScopes) return null;
     const byName = account.username
       ? this.accountAllowedScopes.get(account.username.toLowerCase())
       : undefined;
-    return byName ?? this.accountAllowedScopes.get(account.homeAccountId.toLowerCase()) ?? null;
+    return (
+      byName ??
+      this.accountAllowedScopes.get(account.homeAccountId.toLowerCase()) ??
+      this.accountAllowedScopes.get(ANY_OTHER_ACCOUNT) ??
+      null
+    );
   }
 
   /** The server's scopes this account may request: all of them unless it has a ceiling. */
