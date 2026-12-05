@@ -980,15 +980,19 @@ the message has it. `get-mail-message` returns the raw body.
 
 - `messageIds` (up to 20, one `$batch`), or `search` or `filter` across all
   folders, or `folderId` (that folder only, not its subfolders) with optional
-  `top` (max 20), `filter` or `search`.
+  `top` (max 20), `filter`, `orderby`, `search` or `skiptoken`. Without
+  `orderby`, Graph returns `filter` matches oldest first (`search` orders
+  newest first).
 - Each message is cut to `maxChars` characters, default 3,000 (marked
   `truncated`): a page of 20 then fits the result limit, and a typical message
   is whole. Ticket systems that repeat their history in every update put the
   newest entry first, so the cut keeps it. Pass a larger `maxChars` (up to
   300,000; a raw body beyond that is cleaned only that far) for the whole of a
   long message; `get-mail-message` has the raw body.
-- Returns `[{ id, from, to, cc, subject, received, hasAttachments, text, chars, truncated }]`;
-  an unknown id comes back as `{ id, error }`.
+- Returns `[{ id, from, to, cc, subject, received, hasAttachments, text, chars, truncated }]`,
+  or `{ messages, more: true, "@odata.nextLink" }` when Graph reports further
+  matches (pass `@odata.nextLink` as `skiptoken` for the next page); an unknown
+  id comes back as `{ id, error }`.
 - A result over `MS365_MCP_READ_MAIL_TEXT_MAX_CHARS` (default 80,000) is refused
   whole with the largest messages listed, so the agent narrows the query instead
   of silently getting part of it.

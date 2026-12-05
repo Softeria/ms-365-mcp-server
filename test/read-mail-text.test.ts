@@ -543,9 +543,16 @@ describe('read-mail-text tool', () => {
       { folderId: 'inbox', filter: 'x', search: 'y' },
       { folderId: '' },
       { top: 5 },
+      { orderby: 'receivedDateTime desc' },
+      { skiptoken: 'tok123' },
       { search: ' ' },
       { filter: 'x', search: 'y' },
+      { orderby: 'receivedDateTime desc', search: 'y' },
+      { folderId: 'inbox', orderby: '  ' },
+      { folderId: 'inbox', skiptoken: '' },
       { messageIds: ['a'], search: 'x' },
+      { messageIds: ['a'], orderby: 'receivedDateTime desc' },
+      { messageIds: ['a'], skiptoken: 'tok123' },
     ]) {
       expect(
         (await tool.execute(bad as Record<string, unknown>, c)).isError,
@@ -553,6 +560,76 @@ describe('read-mail-text tool', () => {
       ).toBe(true);
     }
     expect(graphRequest).not.toHaveBeenCalled();
+  });
+
+  it('forwards orderby as $orderby and mentions oldest-first default in filter schema', async () => {
+    const schema = tool.buildSchema({
+      graphClient: {} as never,
+      authManager: undefined,
+      multiAccount: false,
+      accountNames: [],
+    });
+    expect(schema.filter.description).toMatch(/oldest first/i);
+    expect(schema.orderby.description).toContain('$orderby');
+
+    const { graphRequest, ctx: c } = ctx(() => ({ value: [msg('A', 'newest', 'body')] }));
+    const res = await tool.execute(
+      {
+        filter:
+          "receivedDateTime ge 2026-01-01T00:00:00Z and from/emailAddress/address eq 'p@example.com'",
+        orderby: 'receivedDateTime desc',
+        top: 5,
+      },
+      c
+    );
+    expect(res.isError).toBeFalsy();
+    expect(parse(res as never)).toHaveLength(1);
+    const q = new URLSearchParams((graphRequest.mock.calls[0][0] as string).split('?')[1]);
+    expect(q.get('$orderby')).toBe('receivedDateTime desc');
+    expect(q.get('$top')).toBe('5');
+  });
+
+  it('returns { messages, more: true, "@odata.nextLink" } when Graph has more pages and pages via skiptoken', async () => {
+    const nextUrl =
+      'https://graph.microsoft.com/v1.0/me/messages?$top=2&$filter=conversationId+eq+%27c1%27&$skip=2';
+    let call = 0;
+    const { graphRequest, ctx: c } = ctx(() => {
+      call++;
+      return call === 1
+        ? { value: [msg('1', 'first', 'p1')], '@odata.nextLink': nextUrl }
+        : { value: [msg('2', 'second', 'p2')] };
+    });
+
+    const page1 = parse(
+      (await tool.execute({ filter: "conversationId eq 'c1'", top: 2 }, c)) as never
+    );
+    expect(page1).toEqual({
+      messages: [expect.objectContaining({ id: '1', text: 'p1' })],
+      more: true,
+      '@odata.nextLink': nextUrl,
+    });
+
+    const page2 = parse(
+      (await tool.execute(
+        { filter: "conversationId eq 'c1'", top: 2, skiptoken: page1['@odata.nextLink'] },
+        c
+      )) as never
+    );
+    expect(Array.isArray(page2)).toBe(true);
+    expect(page2[0].id).toBe('2');
+    const q2 = new URLSearchParams((graphRequest.mock.calls[1][0] as string).split('?')[1]);
+    expect(q2.get('$skip')).toBe('2');
+    expect(q2.get('$skiptoken')).toBeNull();
+
+    const badCursor = await tool.execute(
+      {
+        folderId: 'inbox',
+        skiptoken: 'https://graph.microsoft.com/v1.0/me/messages?$top=2',
+      },
+      c
+    );
+    expect(badCursor.isError).toBe(true);
+    expect(parse(badCursor as never).error).toBe('invalid_skiptoken');
   });
 
   it('normalises search quoting the same way list-mail-messages does', async () => {

@@ -2255,7 +2255,7 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
     searchKeywords:
       'triage inbox skim many emails at once without quoted history signature footer tracking links',
     description:
-      'Triage view of up to 20 mail messages at once, as text with the bulk junk removed: invisible padding, image placeholders and quoted reply history (forwards keep theirs). Links are kept: Safe Links, Proofpoint and Google redirects are unwrapped to the real address and tracking parameters (utm_* and similar) dropped; only an address still over 300 characters (a tracking redirect) is shortened to \u27e6link: domain\u27e7. Everything else (signatures, footers, whitespace) is left as the message has it; line endings become \\n and \u27e6 \u27e7 in the body itself appear as [ ]. Use get-mail-message for the raw body or the quoted thread. Give messageIds (up to 20), or search or filter to find messages across all folders (Sent, Drafts and Deleted included), or folderId with optional top and filter or search for the newest messages in one folder. A folderId such as inbox does not cover its subfolders: omit it to find a message wherever it was filed. Each message is cut to maxChars characters (default 3,000; marked truncated: true): pass a larger maxChars, up to 300,000, for the whole of a long message; a body over 300,000 characters is cleaned only that far. If the whole result would exceed the server limit (MS365_MCP_READ_MAIL_TEXT_MAX_CHARS, default 80000) the call fails, listing the largest messages, instead of returning part of it. Returns [{ id, from, to, cc, subject, received, hasAttachments, text, chars, truncated }].',
+      'Triage view of up to 20 mail messages at once, as text with the bulk junk removed: invisible padding, image placeholders and quoted reply history (forwards keep theirs). Links are kept: Safe Links, Proofpoint and Google redirects are unwrapped to the real address and tracking parameters (utm_* and similar) dropped; only an address still over 300 characters (a tracking redirect) is shortened to \u27e6link: domain\u27e7. Everything else (signatures, footers, whitespace) is left as the message has it; line endings become \\n and \u27e6 \u27e7 in the body itself appear as [ ]. Use get-mail-message for the raw body or the quoted thread. Give messageIds (up to 20), or search or filter to find messages across all folders (Sent, Drafts and Deleted included), or folderId with optional top and filter or search for the newest messages in one folder. A folderId such as inbox does not cover its subfolders: omit it to find a message wherever it was filed. Each message is cut to maxChars characters (default 3,000; marked truncated: true): pass a larger maxChars, up to 300,000, for the whole of a long message; a body over 300,000 characters is cleaned only that far. If the whole result would exceed the server limit (MS365_MCP_READ_MAIL_TEXT_MAX_CHARS, default 80000) the call fails, listing the largest messages, instead of returning part of it. Returns [{ id, from, to, cc, subject, received, hasAttachments, text, chars, truncated }], or { messages: [...], more: true, "@odata.nextLink": ... } when more matches exist (pass @odata.nextLink as skiptoken for the next page).',
     readOnlyHint: true,
     openWorldHint: true,
     buildSchema: (ctx) => {
@@ -2286,14 +2286,21 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
           .string()
           .optional()
           .describe(
-            "Without messageIds: OData $filter, e.g. receivedDateTime ge 2026-10-01T00:00:00Z or from/emailAddress/address eq 'a@example.com'."
+            "Without messageIds: OData $filter, e.g. receivedDateTime ge 2026-10-01T00:00:00Z and from/emailAddress/address eq 'a@example.com'. Without orderby, Graph returns filtered messages oldest first."
+          ),
+        orderby: z
+          .string()
+          .optional()
+          .describe(
+            'Without messageIds: OData $orderby, e.g. receivedDateTime desc. With filter, Graph requires every orderby property to appear in filter first (e.g. start filter with receivedDateTime ge ...). Cannot combine with search (search already orders newest first).'
           ),
         search: z
           .string()
           .optional()
           .describe(
-            'Without messageIds: KQL search, e.g. from:paul subject:"quarterly report" (quoting is normalised as for list-mail-messages). Graph cannot combine it with filter.'
+            'Without messageIds: KQL search, newest first, e.g. from:paul subject:"quarterly report" (quoting is normalised as for list-mail-messages). Graph cannot combine it with filter or orderby.'
           ),
+        skiptoken: z.string().optional().describe(SKIPTOKEN_PARAM_DESCRIPTION),
         maxChars: z
           .number()
           .int()
@@ -2326,7 +2333,9 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
       const folderId = params.folderId as string | undefined;
       const top = params.top as number | undefined;
       const filter = params.filter as string | undefined;
+      const orderby = params.orderby as string | undefined;
       const search = params.search as string | undefined;
+      const skiptoken = params.skiptoken as string | undefined;
       const maxChars = (params.maxChars as number | undefined) ?? MAIL_TEXT_DEFAULT_MAX_CHARS;
       const accountParam = params.account as string | undefined;
       const envLimit = Number(process.env.MS365_MCP_READ_MAIL_TEXT_MAX_CHARS);
@@ -2361,6 +2370,7 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
         };
 
         let entries: Array<MailTextEntry | { id: string; error: string }>;
+        let nextLink: string | undefined;
         if (ids !== undefined) {
           // One $batch for all ids; each sub-request asks Graph for a text body.
           const requests = ids.map((id, i) => ({
@@ -2402,6 +2412,7 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
             $top: String(top ?? MAIL_TEXT_MAX_TOP),
           };
           if (filter !== undefined) queryParams['$filter'] = filter;
+          if (orderby !== undefined) queryParams['$orderby'] = orderby.trim();
           if (search !== undefined) {
             // The same KQL quoting repair list-mail-messages gets.
             queryParams['$search'] = search;
@@ -2412,6 +2423,11 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
             );
             if (searchError) return searchError;
           }
+          if (skiptoken !== undefined) {
+            queryParams['$skiptoken'] = skiptoken;
+            const skiptokenError = normalizeSkiptokenQueryParam(queryParams, 'read-mail-text');
+            if (skiptokenError) return skiptokenError;
+          }
           const base =
             folderId === undefined ? '/me' : `/me/mailFolders/${encodeURIComponent(folderId)}`;
           const r = await requestJson(`${base}/messages?${new URLSearchParams(queryParams)}`, {
@@ -2421,8 +2437,16 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
           entries = ((r.data?.value ?? []) as GraphMessage[]).map((m) =>
             toMailTextEntry(m, maxChars)
           );
+          const rawNext = r.data?.['@odata.nextLink'];
+          if (typeof rawNext === 'string' && rawNext.length > 0) {
+            nextLink = rawNext;
+          }
         }
-        const text = JSON.stringify(entries);
+        const payload =
+          nextLink !== undefined
+            ? { messages: entries, more: true, '@odata.nextLink': nextLink }
+            : entries;
+        const text = JSON.stringify(payload);
         if (text.length > limit) return fail(oversizeError(entries, text.length, limit));
         return { content: [{ type: 'text', text }] };
       } catch (error) {
