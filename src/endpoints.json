@@ -714,6 +714,25 @@
     "supportsTimezone": true
   },
   {
+    "pathPattern": "/users/{user-id}/calendars",
+    "method": "get",
+    "toolName": "list-shared-calendars",
+    "descriptionOverride": "List the calendars in another user's mailbox, such as a secondary calendar the owner created. The user-id is the mailbox owner's ID or email address. Use each calendar's id with get-shared-specific-calendar-view.",
+    "presets": ["work"],
+    "workScopes": ["Calendars.Read.Shared"],
+    "appScopes": [["Calendars.ReadBasic"], ["Calendars.Read"]]
+  },
+  {
+    "pathPattern": "/users/{user-id}/calendars/{calendar-id}/calendarView",
+    "method": "get",
+    "toolName": "get-shared-specific-calendar-view",
+    "descriptionOverride": "List the occurrences, exceptions, and single instances of events over a time range in one of another user's calendars, addressed by calendar ID from list-shared-calendars. Requires the startDateTime and endDateTime query parameters in ISO 8601 format with the UTC offset of the user's local time (Z means UTC); the window follows that offset, and timezone only changes the returned times. Recurring series are expanded into individual occurrences.",
+    "presets": ["work"],
+    "workScopes": ["Calendars.Read.Shared"],
+    "appScopes": [["Calendars.ReadBasic"], ["Calendars.Read"]],
+    "supportsTimezone": true
+  },
+  {
     "pathPattern": "/users/{user-id}/calendar/events",
     "method": "post",
     "toolName": "create-shared-calendar-event",
