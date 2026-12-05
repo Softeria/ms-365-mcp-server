@@ -38,12 +38,12 @@ const work = {
 const SERVER_SCOPES = ['User.Read', 'Mail.ReadWrite', 'Mail.Send', 'Mail.Read.Shared'];
 const PERSONAL_SCOPES = 'User.Read Mail.ReadWrite Mail.Send';
 
-function createAuth(allowances?: string) {
+function createAuth(allowances?: string, serverScopes: string[] = SERVER_SCOPES) {
   const tokenCache = {
     getAllAccounts: vi.fn().mockResolvedValue([personal, work]),
   };
   const acquireTokenSilent = vi.fn().mockResolvedValue({ accessToken: 'token' });
-  const auth = new AuthManager(msalConfig, SERVER_SCOPES);
+  const auth = new AuthManager(msalConfig, serverScopes);
   Object.assign(auth as unknown as Record<string, unknown>, {
     msalApp: { getTokenCache: vi.fn(() => tokenCache), acquireTokenSilent },
   });
@@ -118,6 +118,87 @@ describe('per-account scopes', () => {
     );
 
     expect(auth.scopesForAccount(personal)).toEqual(['User.Read', 'Mail.Read']);
+  });
+
+  it('steps a server scope down to the lower one the account is allowed', async () => {
+    const { auth, acquireTokenSilent } = createAuth(
+      JSON.stringify({ 'me@outlook.com': 'User.Read Mail.Read' }),
+      ['User.Read', 'Mail.ReadWrite']
+    );
+
+    await auth.getTokenForAccount('me@outlook.com', [['Mail.Read']]);
+
+    expect(acquireTokenSilent.mock.calls[0][0].scopes).toEqual(['User.Read', 'Mail.Read']);
+  });
+
+  it('keeps an account whose only scope is a lower one of the server scopes', async () => {
+    const { auth, acquireTokenSilent } = createAuth(
+      JSON.stringify({ 'me@outlook.com': 'Mail.Read' }),
+      ['Mail.ReadWrite']
+    );
+
+    await auth.getTokenForAccount('me@outlook.com');
+
+    expect(acquireTokenSilent.mock.calls[0][0].scopes).toEqual(['Mail.Read']);
+  });
+
+  it('still refuses a write tool after stepping down to read', async () => {
+    const { auth, acquireTokenSilent } = createAuth(
+      JSON.stringify({ 'me@outlook.com': 'User.Read Mail.Read' }),
+      ['User.Read', 'Mail.ReadWrite']
+    );
+
+    await expect(auth.getTokenForAccount('me@outlook.com', [['Mail.ReadWrite']])).rejects.toThrow(
+      /is not allowed Mail\.ReadWrite/
+    );
+    expect(acquireTokenSilent).not.toHaveBeenCalled();
+  });
+
+  it('leaves the server scopes as they are when the entry names all of them', () => {
+    const server = ['User.Read', 'User.ReadWrite', 'Mail.Read.Shared', 'Mail.ReadWrite.Shared'];
+    const auth = new AuthManager(msalConfig, server);
+    auth.setAccountAllowedScopes(
+      parseAccountAllowedScopes(JSON.stringify({ 'me@outlook.com': server }))
+    );
+
+    expect(auth.scopesForAccount(personal)).toEqual(server);
+  });
+
+  it('drops a lower scope the entry names next to a higher one', () => {
+    const auth = new AuthManager(msalConfig, ['Mail.ReadWrite']);
+    auth.setAccountAllowedScopes(
+      parseAccountAllowedScopes(JSON.stringify({ 'me@outlook.com': 'Mail.ReadWrite Mail.Read' }))
+    );
+
+    expect(auth.scopesForAccount(personal)).toEqual(['Mail.ReadWrite']);
+  });
+
+  it('keeps only the highest of the lower scopes the entry names', () => {
+    const auth = new AuthManager(msalConfig, ['Files.ReadWrite.All']);
+    auth.setAccountAllowedScopes(
+      parseAccountAllowedScopes(JSON.stringify({ 'me@outlook.com': 'Files.Read Files.Read.All' }))
+    );
+
+    expect(auth.scopesForAccount(personal)).toEqual(['Files.Read.All']);
+  });
+
+  it('never requests a scope that neither the server nor the entry names', () => {
+    // Both imply ChannelMessage.Read, which Graph does not have
+    const auth = new AuthManager(msalConfig, ['ChannelMessage.ReadWrite']);
+    auth.setAccountAllowedScopes(
+      parseAccountAllowedScopes(JSON.stringify({ 'me@outlook.com': 'ChannelMessage.Read.All' }))
+    );
+
+    expect(auth.scopesForAccount(personal)).toEqual([]);
+  });
+
+  it('never steps a server scope up', () => {
+    const auth = new AuthManager(msalConfig, ['Mail.Read.Shared']);
+    auth.setAccountAllowedScopes(
+      parseAccountAllowedScopes(JSON.stringify({ 'me@outlook.com': 'Mail.ReadWrite.Shared' }))
+    );
+
+    expect(auth.scopesForAccount(personal)).toEqual(['Mail.Read.Shared']);
   });
 
   it('never widens an account beyond the server scopes', () => {

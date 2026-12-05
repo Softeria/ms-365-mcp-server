@@ -936,12 +936,24 @@ class AuthManager {
     );
   }
 
-  /** The server's scopes this account may request: all of them unless it has a ceiling. */
+  /**
+   * The scopes this account may request: all of the server's unless it has a ceiling. A
+   * ceiling can step a server scope down (Mail.Read under a server's Mail.ReadWrite), never up.
+   */
   scopesForAccount(account: AccountInfo): string[] {
     const allowance = this.accountAllowance(account);
     if (!allowance) return this.scopes;
-    const covered = new Set(collapseScopeHierarchy(allowance));
-    return this.scopes.filter((scope) => covered.has(scope));
+    const allowed = new Set(collapseScopeHierarchy(allowance));
+    const kept = this.scopes.filter((scope) => allowed.has(scope));
+    // Only scopes the entry names itself, so no made-up scope from the hierarchy is requested
+    const server = new Set(collapseScopeHierarchy(this.scopes));
+    const keptCovers = new Set(collapseScopeHierarchy(kept));
+    const lowered = allowance.filter((scope) => server.has(scope) && !keptCovers.has(scope));
+    const steppedDown = lowered.filter(
+      (scope) =>
+        !lowered.some((other) => other !== scope && collapseScopeHierarchy([other]).includes(scope))
+    );
+    return [...kept, ...steppedDown];
   }
 
   /**
