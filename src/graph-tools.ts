@@ -3390,7 +3390,13 @@ async function executeGraphTool(
     let accountAccessToken: string | undefined;
     if (authManager && !authManager.isOAuthModeEnabled() && !getRequestTokens()) {
       try {
-        accountAccessToken = await authManager.getTokenForAccount(accountParam);
+        // Every alternative the tool has, work ones included: the auth manager keeps only
+        // those the server requests, then refuses an account whose own scopes
+        // (--account-allowed-scopes) fit none of them.
+        accountAccessToken = await authManager.getTokenForAccount(
+          accountParam,
+          getEndpointScopeGroups(config, 'org')
+        );
       } catch (err) {
         return {
           content: [

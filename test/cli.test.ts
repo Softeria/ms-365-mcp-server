@@ -54,6 +54,7 @@ describe('CLI Module', () => {
     vi.clearAllMocks();
     commanderMocks.mockCommand.opts.mockReturnValue({ file: 'test.xlsx' });
     delete process.env.MS365_MCP_ALLOWED_SCOPES;
+    delete process.env.MS365_MCP_ACCOUNT_ALLOWED_SCOPES;
     delete process.env.MS365_MCP_USER_FIELDS;
     delete process.env.MS365_MCP_EXTRA_SCOPES;
     delete process.env.MS365_MCP_EXPECTED_USERNAME;
@@ -68,6 +69,7 @@ describe('CLI Module', () => {
 
   afterEach(() => {
     delete process.env.MS365_MCP_ALLOWED_SCOPES;
+    delete process.env.MS365_MCP_ACCOUNT_ALLOWED_SCOPES;
     delete process.env.MS365_MCP_USER_FIELDS;
     delete process.env.MS365_MCP_EXTRA_SCOPES;
     delete process.env.MS365_MCP_EXPECTED_USERNAME;
@@ -319,6 +321,38 @@ describe('CLI Module', () => {
 
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining('MS365_MCP_ALLOWED_SCOPES')
+      );
+      expect(process.exit).toHaveBeenCalledWith(1);
+    });
+
+    it('should use MS365_MCP_ACCOUNT_ALLOWED_SCOPES as a fallback', () => {
+      process.env.MS365_MCP_ACCOUNT_ALLOWED_SCOPES = '{"me@outlook.com": "User.Read"}';
+      commanderMocks.mockCommand.opts.mockReturnValue({});
+
+      const result = parseArgs();
+
+      expect(result.accountAllowedScopes).toBe('{"me@outlook.com": "User.Read"}');
+      expect(process.exit).not.toHaveBeenCalled();
+    });
+
+    it('should prefer CLI account allowed scopes over the environment', () => {
+      process.env.MS365_MCP_ACCOUNT_ALLOWED_SCOPES = '{"a@example.com": "User.Read"}';
+      commanderMocks.mockCommand.opts.mockReturnValue({
+        accountAllowedScopes: '{"b@example.com": "Mail.Read"}',
+      });
+
+      const result = parseArgs();
+
+      expect(result.accountAllowedScopes).toBe('{"b@example.com": "Mail.Read"}');
+    });
+
+    it('should fail closed when account allowed scopes are not a JSON object', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ accountAllowedScopes: 'User.Read' });
+
+      parseArgs();
+
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining('MS365_MCP_ACCOUNT_ALLOWED_SCOPES')
       );
       expect(process.exit).toHaveBeenCalledWith(1);
     });

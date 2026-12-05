@@ -3,6 +3,10 @@ import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { readEnabledToolsFromFile } from './lib/enabled-tools-file.js';
+import {
+  ACCOUNT_ALLOWED_SCOPES_ENV,
+  parseAccountAllowedScopes,
+} from './lib/account-allowed-scopes.js';
 import { assertSignoffMarkersVisible } from './lib/message-signoff.js';
 import { assertUploadDirsAbsolute } from './lib/upload-dirs.js';
 import { assertDefaultTimezoneValid, DEFAULT_TIMEZONE_ENV } from './lib/default-timezone.js';
@@ -75,6 +79,10 @@ program
   .option(
     '--allowed-scopes <scopes>',
     'Limit exposed tools to Graph scopes covered by this whitespace-separated allowlist'
+  )
+  .option(
+    '--account-allowed-scopes <json>',
+    'Limit what individual signed-in accounts may use: a JSON object from an account (email or homeAccountId) to its scopes, e.g. {"me@outlook.com":"User.Read Mail.Read"}; the key "*" covers every account without an entry. Tokens for that account request only those scopes, and tools needing others are refused for it. Accounts not covered keep every scope. Equivalent env var: MS365_MCP_ACCOUNT_ALLOWED_SCOPES.'
   )
   .option(
     '--user-fields <fields>',
@@ -202,6 +210,7 @@ export interface CommandOptions {
   enabledTools?: string;
   enabledToolsFile?: string;
   allowedScopes?: string;
+  accountAllowedScopes?: string;
   userFields?: string;
   extraScopes?: string;
   preset?: string;
@@ -352,6 +361,22 @@ export function parseArgs(): CommandOptions {
         'Provide one or more whitespace-separated scopes, or omit it to use tool-derived scopes.'
     );
     process.exit(1);
+  }
+
+  if (
+    options.accountAllowedScopes === undefined &&
+    process.env[ACCOUNT_ALLOWED_SCOPES_ENV] !== undefined
+  ) {
+    options.accountAllowedScopes = process.env[ACCOUNT_ALLOWED_SCOPES_ENV];
+  }
+
+  if (options.accountAllowedScopes !== undefined) {
+    try {
+      parseAccountAllowedScopes(options.accountAllowedScopes);
+    } catch (error) {
+      console.error(`Error: ${(error as Error).message}`);
+      process.exit(1);
+    }
   }
 
   if (options.userFields === undefined && process.env.MS365_MCP_USER_FIELDS !== undefined) {

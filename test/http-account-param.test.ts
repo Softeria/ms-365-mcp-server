@@ -163,7 +163,11 @@ describe('Discussion #467: account parameter in HTTP/OAuth mode', () => {
 
     const result = await capturedHandler!({ account: 'user2@domain.com' });
 
-    expect(mockAuthManager.getTokenForAccount).toHaveBeenCalledWith('user2@domain.com');
+    // Second argument: the tool's scope groups, for --account-allowed-scopes
+    expect(mockAuthManager.getTokenForAccount).toHaveBeenCalledWith(
+      'user2@domain.com',
+      expect.any(Array)
+    );
     expect(result.isError).toBeUndefined();
     expect(fetchSpy).toHaveBeenCalled();
   });
