@@ -10,7 +10,7 @@ Every preset also includes the account tools (`login`, `logout`, `verify-login`,
 
 | Preset        | Mode                                                             |      Tools |   Scopes | Org mode             | Description                                                                                                                            |
 | ------------- | ---------------------------------------------------------------- | ---------: | -------: | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `all`         | [full](#all-full)<br>[read only](#all-read-only)                 | 377<br>188 | 65<br>38 | -<br>-               | All available tools                                                                                                                    |
+| `all`         | [full](#all-full)<br>[read only](#all-read-only)                 | 379<br>190 | 65<br>38 | -<br>-               | All available tools                                                                                                                    |
 | `calendar`    | [full](#calendar-full)<br>[read only](#calendar-read-only)       |   48<br>23 |   7<br>5 | -<br>-               | Calendar and event management                                                                                                          |
 | `contacts`    | [full](#contacts-full)<br>[read only](#contacts-read-only)       |    15<br>7 |   1<br>1 | -<br>-               | Outlook contacts management                                                                                                            |
 | `excel`       | [full](#excel-full)<br>[read only](#excel-read-only)             |    25<br>9 |   1<br>1 | -<br>-               | Excel spreadsheet operations                                                                                                           |
@@ -25,13 +25,13 @@ Every preset also includes the account tools (`login`, `logout`, `verify-login`,
 | `teams`       | [full](#teams-full)<br>[read only](#teams-read-only)             |   71<br>42 | 31<br>18 | required<br>required | Teams app only: chats, channels, meetings and presence                                                                                 |
 | `teams-write` | [full](#teams-write-full)<br>[read only](#teams-write-read-only) |    11<br>7 |   6<br>3 | required<br>required | Teams send-only: send in chats, send/reply in channels, list chats/teams/channels by name, activity notifications - no message reading |
 | `users`       | [full](#users-full)<br>[read only](#users-read-only)             |   11<br>11 |   4<br>4 | required<br>required | User directory access                                                                                                                  |
-| `work`        | [full](#work-full)<br>[read only](#work-read-only)               | 197<br>118 | 55<br>33 | required<br>required | Organization/work tools (Teams, SharePoint, shared mailboxes, search)                                                                  |
+| `work`        | [full](#work-full)<br>[read only](#work-read-only)               | 199<br>120 | 55<br>33 | required<br>required | Organization/work tools (Teams, SharePoint, shared mailboxes, search)                                                                  |
 
 ## `all` full
 
 All available tools
 
-Tools (377):
+Tools (379):
 
 - `accept-calendar-event`
 - `add-calendar-event-attachment`
@@ -202,6 +202,7 @@ Tools (377):
 - `get-shared-mailbox-attachment-content`
 - `get-shared-mailbox-message`
 - `get-shared-mailbox-message-mime`
+- `get-shared-specific-calendar-view`
 - `get-sharepoint-list-column`
 - `get-sharepoint-site`
 - `get-sharepoint-site-by-path`
@@ -296,6 +297,7 @@ Tools (377):
 - `list-rooms`
 - `list-sensitivity-labels`
 - `list-shared-calendar-events`
+- `list-shared-calendars`
 - `list-shared-mailbox-attachments`
 - `list-shared-mailbox-child-folders`
 - `list-shared-mailbox-folder-messages`
@@ -483,7 +485,7 @@ Scopes (65):
 
 All available tools
 
-Tools (188):
+Tools (190):
 
 - `copilot-retrieve`
 - `download-bytes`
@@ -540,6 +542,7 @@ Tools (188):
 - `get-shared-mailbox-attachment-content`
 - `get-shared-mailbox-message`
 - `get-shared-mailbox-message-mime`
+- `get-shared-specific-calendar-view`
 - `get-sharepoint-list-column`
 - `get-sharepoint-site`
 - `get-sharepoint-site-by-path`
@@ -631,6 +634,7 @@ Tools (188):
 - `list-rooms`
 - `list-sensitivity-labels`
 - `list-shared-calendar-events`
+- `list-shared-calendars`
 - `list-shared-mailbox-attachments`
 - `list-shared-mailbox-child-folders`
 - `list-shared-mailbox-folder-messages`
@@ -2109,7 +2113,7 @@ Organization/work tools (Teams, SharePoint, shared mailboxes, search)
 
 Requires `--org-mode`.
 
-Tools (197):
+Tools (199):
 
 - `add-group-member`
 - `add-group-owner`
@@ -2185,6 +2189,7 @@ Tools (197):
 - `get-shared-mailbox-attachment-content`
 - `get-shared-mailbox-message`
 - `get-shared-mailbox-message-mime`
+- `get-shared-specific-calendar-view`
 - `get-sharepoint-list-column`
 - `get-sharepoint-site`
 - `get-sharepoint-site-by-path`
@@ -2238,6 +2243,7 @@ Tools (197):
 - `list-room-list-rooms`
 - `list-rooms`
 - `list-shared-calendar-events`
+- `list-shared-calendars`
 - `list-shared-mailbox-attachments`
 - `list-shared-mailbox-child-folders`
 - `list-shared-mailbox-folder-messages`
@@ -2373,7 +2379,7 @@ Organization/work tools (Teams, SharePoint, shared mailboxes, search)
 
 Requires `--org-mode`.
 
-Tools (118):
+Tools (120):
 
 - `copilot-retrieve`
 - `download-bytes`
@@ -2410,6 +2416,7 @@ Tools (118):
 - `get-shared-mailbox-attachment-content`
 - `get-shared-mailbox-message`
 - `get-shared-mailbox-message-mime`
+- `get-shared-specific-calendar-view`
 - `get-sharepoint-list-column`
 - `get-sharepoint-site`
 - `get-sharepoint-site-by-path`
@@ -2462,6 +2469,7 @@ Tools (118):
 - `list-room-list-rooms`
 - `list-rooms`
 - `list-shared-calendar-events`
+- `list-shared-calendars`
 - `list-shared-mailbox-attachments`
 - `list-shared-mailbox-child-folders`
 - `list-shared-mailbox-folder-messages`
