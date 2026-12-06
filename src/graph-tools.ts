@@ -179,6 +179,9 @@ interface EndpointConfig {
   // The query parameters Graph really accepts here, when that is fewer than the generic OData
   // options the spec lists. Unset keeps every generated one. Keep skiptoken where the tool pages.
   queryParams?: string[];
+  // Fields the response is trimmed to when the caller passes no select. Not sent to Graph.
+  // The reply and forward drafts would otherwise return the whole quoted thread (#877).
+  defaultSelect?: string;
   maxTop?: number; // Upper bound for $top, enforced in the schema
   nameFilter?: boolean; // Adds a `name` param that filters the returned members by displayName/email
   // Adds a `token` param: Graph pages and resumes this delta query with token=, not $skiptoken
@@ -3852,7 +3855,18 @@ async function executeGraphTool(
     // triggers projection; $expand only widens what survives it, since in OData an
     // expanded navigation property comes back in addition to the selected fields
     // (supportsExpandExtendedProperties adds one of its own just above).
-    const requestedSelect = parseSelectFields(queryParams['$select']);
+    // A select of only blanks and commas ([], ' ', ',') counts as none: Graph answers
+    // $select= with a 400, and a defaultSelect would otherwise be skipped. Anything else,
+    // even one parseSelectFields can't read like '/subject', goes to Graph to judge.
+    if (queryParams['$select'] !== undefined && !queryParams['$select'].replace(/[\s,]/g, '')) {
+      delete queryParams['$select'];
+    }
+    // A defaultSelect only trims the response here and is never sent: Learn lists no
+    // $select on these actions, so the request stays what it was before #877.
+    const usesDefaultSelect = Boolean(config?.defaultSelect) && !queryParams['$select'];
+    const requestedSelect = parseSelectFields(
+      usesDefaultSelect ? config?.defaultSelect : queryParams['$select']
+    );
     const draftAttachmentProjection =
       config?.supportsDraftAttachmentInventory &&
       queryParams['$select'] === DRAFT_ATTACHMENT_FIELDS &&

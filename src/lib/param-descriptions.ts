@@ -20,6 +20,7 @@ import { getDefaultTimezone } from './default-timezone.js';
 export interface QueryParamConfig {
   queryParams?: readonly string[];
   maxTop?: number;
+  defaultSelect?: string;
 }
 
 /** False when the endpoint's `queryParams` leaves out `bareName` (bare, lowercase). */
@@ -223,7 +224,9 @@ export function getODataParamDescription(
     case 'search':
       return describeWith(SEARCH_SENTENCES, config);
     case 'select':
-      return SELECT_PARAM_DESCRIPTION;
+      return config?.defaultSelect
+        ? `${SELECT_PARAM_DESCRIPTION}. Defaults to ${config.defaultSelect}; a value replaces that list, e.g. id,webLink,body.`
+        : SELECT_PARAM_DESCRIPTION;
     case 'expand':
       return describeWith(EXPAND_SENTENCES, config);
     case 'orderby':

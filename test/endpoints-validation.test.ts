@@ -35,6 +35,7 @@ interface Endpoint {
   llmTip?: string;
   queryParams?: string[];
   extraQueryParams?: Record<string, Record<string, unknown>>;
+  defaultSelect?: string;
   maxTop?: number;
   nameFilter?: boolean;
   mentionShorthand?: boolean;
@@ -523,6 +524,22 @@ describe('endpoints.json validation', () => {
             ).toContain(name.toLowerCase());
           }
         }
+      }
+    });
+
+    // The response is trimmed to the default, so the tool has to take select for a caller
+    // to change it, and the default must keep id for follow-up calls.
+    it('sets defaultSelect only where the tool takes select, as a plain field list with id', () => {
+      const withDefault = endpoints.filter((x) => x.defaultSelect !== undefined);
+      expect(withDefault.length).toBeGreaterThan(0);
+      for (const e of withDefault) {
+        const label = `${e.toolName} defaultSelect`;
+        expect(queryNames(e.toolName), `${e.toolName} has no select`).toContain('select');
+        if (e.queryParams) expect(e.queryParams.map((p) => p.toLowerCase())).toContain('select');
+        const fields = e.defaultSelect!.split(',');
+        for (const field of fields) expect(field, label).toMatch(/^[A-Za-z][A-Za-z0-9]*$/);
+        expect(new Set(fields).size, label).toBe(fields.length);
+        expect(fields, label).toContain('id');
       }
     });
 
