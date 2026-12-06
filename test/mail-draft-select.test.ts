@@ -45,9 +45,11 @@ const DRAFT = {
 function setup() {
   const server = new McpServer({ name: 't', version: '1' });
   const paths: string[] = [];
+  const options: Array<Record<string, unknown>> = [];
   const graphClient = {
-    graphRequest: vi.fn(async (path: string) => {
+    graphRequest: vi.fn(async (path: string, opts: Record<string, unknown>) => {
       paths.push(path);
+      options.push(opts);
       return { content: [{ type: 'text', text: JSON.stringify(DRAFT) }] };
     }),
     serialize: (value: unknown) => JSON.stringify(value),
@@ -64,7 +66,7 @@ function setup() {
     // eslint-disable-next-line @typescript-eslint/no-explicit-any -- registerTool() has many overloads
   }) as any);
   registerGraphTools(server, graphClient, { orgMode: true });
-  return { handlers, shapes, paths };
+  return { handlers, shapes, paths, options };
 }
 
 function selectDescription(toolName: string): string | undefined {
@@ -117,10 +119,12 @@ describe('select on draft and message update tools (#877)', () => {
       expect(Object.keys(resultBody(result)).sort()).toEqual(['body', 'id']);
     });
 
-    it(`${toolName} sends no select with excludeResponse`, async () => {
-      const { handlers, paths } = setup();
+    it(`${toolName} skips the default with excludeResponse`, async () => {
+      const { handlers, paths, options } = setup();
       await handlers.get(toolName)!({ ...args, excludeResponse: true });
       expect(sentSelect(paths[0])).toBeNull();
+      expect(options[0]).toMatchObject({ excludeResponse: true });
+      expect(options[0]).not.toHaveProperty('forceJsonOutput');
     });
 
     it(`${toolName} names the default in discovery mode`, () => {
@@ -143,6 +147,13 @@ describe('select on draft and message update tools (#877)', () => {
         await handlers.get(toolName)!({ ...args, select });
         expect(sentSelect(paths[0]), JSON.stringify(select)).toBeNull();
       }
+    });
+
+    // Only blanks and commas count as none, so Graph still rejects a malformed select
+    it(`${toolName} sends a select it can't parse on to Graph`, async () => {
+      const { handlers, paths } = setup();
+      await handlers.get(toolName)!({ ...args, select: '/subject' });
+      expect(sentSelect(paths[0])).toBe('/subject');
     });
 
     it(`${toolName} sends and trims to the caller's select`, async () => {

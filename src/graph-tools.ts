@@ -3855,12 +3855,10 @@ async function executeGraphTool(
     // triggers projection; $expand only widens what survives it, since in OData an
     // expanded navigation property comes back in addition to the selected fields
     // (supportsExpandExtendedProperties adds one of its own just above).
-    // A select that names no field ([], ' ', ',') counts as none: Graph answers
-    // $select= with a 400, and a defaultSelect would otherwise be skipped.
-    if (
-      queryParams['$select'] !== undefined &&
-      parseSelectFields(queryParams['$select']).length === 0
-    ) {
+    // A select of only blanks and commas ([], ' ', ',') counts as none: Graph answers
+    // $select= with a 400, and a defaultSelect would otherwise be skipped. Anything else,
+    // even one parseSelectFields can't read like '/subject', goes to Graph to judge.
+    if (queryParams['$select'] !== undefined && !queryParams['$select'].replace(/[\s,]/g, '')) {
       delete queryParams['$select'];
     }
     // A defaultSelect only trims the response here and is never sent: Learn lists no
