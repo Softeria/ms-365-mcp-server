@@ -299,6 +299,8 @@ export interface MailTextArgs {
   top?: number;
   filter?: string;
   search?: string;
+  orderby?: string;
+  skiptoken?: string;
   maxChars?: number;
 }
 
@@ -329,8 +331,14 @@ export function validateMailTextArgs(p: Record<string, unknown>): string | undef
       return 'messageIds must be a non-empty list of message ids.';
     }
     if (ids.length > MAIL_TEXT_MAX_IDS) return `At most ${MAIL_TEXT_MAX_IDS} messageIds per call.`;
-    if (p.top !== undefined || p.filter !== undefined || p.search !== undefined) {
-      return 'top, filter and search cannot be combined with messageIds.';
+    if (
+      p.top !== undefined ||
+      p.filter !== undefined ||
+      p.search !== undefined ||
+      p.orderby !== undefined ||
+      p.skiptoken !== undefined
+    ) {
+      return 'top, filter, search, orderby and skiptoken cannot be combined with messageIds.';
     }
     return undefined;
   }
@@ -346,8 +354,17 @@ export function validateMailTextArgs(p: Record<string, unknown>): string | undef
       return `${k} must be a non-empty string (omit it to read the newest messages).`;
     }
   }
+  for (const k of ['orderby', 'skiptoken']) {
+    const v = p[k];
+    if (v !== undefined && (typeof v !== 'string' || !v.trim())) {
+      return `${k} must be a non-empty string.`;
+    }
+  }
   if (p.filter !== undefined && p.search !== undefined) {
     return 'Microsoft Graph cannot combine filter and search on messages; use one.';
+  }
+  if (p.orderby !== undefined && p.search !== undefined) {
+    return 'Microsoft Graph cannot combine orderby and search on messages (search already orders newest first).';
   }
   return undefined;
 }
