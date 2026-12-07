@@ -1017,7 +1017,11 @@ the message has it. `get-mail-message` returns the raw body.
   newest entry first, so the cut keeps it. Pass a larger `maxChars` (up to
   300,000; a raw body beyond that is cleaned only that far) for the whole of a
   long message; `get-mail-message` has the raw body.
-- Returns `[{ id, from, to, cc, subject, received, hasAttachments, text, chars, truncated }]`,
+- `to` and `cc` keep the first `maxRecipients` addresses each, default 10 (up
+  to 500; 0 lists none), so mail to a distribution list does not fill the
+  result with names. `toMore` and `ccMore`, present only when addresses were
+  left out, say how many; `get-mail-message` with `select` gives them all.
+- Returns `[{ id, from, to, toMore?, cc, ccMore?, subject, received, hasAttachments, text, chars, truncated }]`,
   or `{ messages, more: true, "@odata.nextLink" }` when Graph reports further
   matches (pass `@odata.nextLink` as `skiptoken` for the next page); an unknown
   id comes back as `{ id, error }`.

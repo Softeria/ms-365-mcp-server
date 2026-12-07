@@ -80,7 +80,9 @@ import { parseTeamsUrl } from './lib/teams-url-parser.js';
 import {
   MAIL_TEXT_DEFAULT_MAX_RESPONSE_CHARS,
   MAIL_TEXT_DEFAULT_MAX_CHARS,
+  MAIL_TEXT_DEFAULT_MAX_RECIPIENTS,
   MAIL_TEXT_MAX_INPUT_CHARS,
+  MAIL_TEXT_MAX_RECIPIENTS,
   MAIL_TEXT_MAX_IDS,
   MAIL_TEXT_MAX_TOP,
   MAIL_TEXT_SELECT,
@@ -2258,7 +2260,7 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
     searchKeywords:
       'triage inbox skim many emails at once without quoted history signature footer tracking links',
     description:
-      'Triage view of up to 20 mail messages at once, as text with the bulk junk removed: invisible padding, image placeholders and quoted reply history (forwards keep theirs). Links are kept: Safe Links, Proofpoint and Google redirects are unwrapped to the real address and tracking parameters (utm_* and similar) dropped; only an address still over 300 characters (a tracking redirect) is shortened to \u27e6link: domain\u27e7. Everything else (signatures, footers, whitespace) is left as the message has it; line endings become \\n and \u27e6 \u27e7 in the body itself appear as [ ]. Use get-mail-message for the raw body or the quoted thread. Give messageIds (up to 20), or search or filter to find messages across all folders (Sent, Drafts and Deleted included), or folderId with optional top and filter or search for the newest messages in one folder. A folderId such as inbox does not cover its subfolders: omit it to find a message wherever it was filed. Each message is cut to maxChars characters (default 3,000; marked truncated: true): pass a larger maxChars, up to 300,000, for the whole of a long message; a body over 300,000 characters is cleaned only that far. If the whole result would exceed the server limit (MS365_MCP_READ_MAIL_TEXT_MAX_CHARS, default 80000) the call fails, listing the largest messages, instead of returning part of it. Returns [{ id, from, to, cc, subject, received, hasAttachments, text, chars, truncated }], or { messages: [...], more: true, "@odata.nextLink": ... } when more matches exist (pass @odata.nextLink as skiptoken for the next page).',
+      'Triage view of up to 20 mail messages at once, as text with the bulk junk removed: invisible padding, image placeholders and quoted reply history (forwards keep theirs). Links are kept: Safe Links, Proofpoint and Google redirects are unwrapped to the real address and tracking parameters (utm_* and similar) dropped; only an address still over 300 characters (a tracking redirect) is shortened to \u27e6link: domain\u27e7. Everything else (signatures, footers, whitespace) is left as the message has it; line endings become \\n and \u27e6 \u27e7 in the body itself appear as [ ]. Use get-mail-message for the raw body or the quoted thread. Give messageIds (up to 20), or search or filter to find messages across all folders (Sent, Drafts and Deleted included), or folderId with optional top and filter or search for the newest messages in one folder. A folderId such as inbox does not cover its subfolders: omit it to find a message wherever it was filed. Each message text is cut to maxChars characters (default 3,000; marked truncated: true): pass a larger maxChars, up to 300,000, for the whole of a long message; a body over 300,000 characters is cleaned only that far. The to and cc lists keep the first maxRecipients addresses each (default 10, up to 500; 0 lists none), and toMore/ccMore, present only when addresses were left out, give how many; get-mail-message with select toRecipients,ccRecipients gives them all. If the whole result would exceed the server limit (MS365_MCP_READ_MAIL_TEXT_MAX_CHARS, default 80000) the call fails, listing the largest messages, instead of returning part of it. Returns [{ id, from, to, toMore?, cc, ccMore?, subject, received, hasAttachments, text, chars, truncated }], or { messages: [...], more: true, "@odata.nextLink": ... } when more matches exist (pass @odata.nextLink as skiptoken for the next page).',
     readOnlyHint: true,
     openWorldHint: true,
     buildSchema: (ctx) => {
@@ -2313,6 +2315,15 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
           .describe(
             'Cut each message text to this many characters (marked truncated). Default 3,000; pass up to 300,000 for the whole of a long message (a body over 300,000 characters is cleaned only that far, also marked truncated).'
           ),
+        maxRecipients: z
+          .number()
+          .int()
+          .min(0)
+          .max(MAIL_TEXT_MAX_RECIPIENTS)
+          .optional()
+          .describe(
+            `Keep this many to and cc addresses each; toMore/ccMore, present only when addresses were left out, give how many. Default ${MAIL_TEXT_DEFAULT_MAX_RECIPIENTS}, up to ${MAIL_TEXT_MAX_RECIPIENTS}; 0 lists none.`
+          ),
       };
       if (ctx.multiAccount) {
         schema['account'] = z
@@ -2340,6 +2351,8 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
       const search = params.search as string | undefined;
       const skiptoken = params.skiptoken as string | undefined;
       const maxChars = (params.maxChars as number | undefined) ?? MAIL_TEXT_DEFAULT_MAX_CHARS;
+      const maxRecipients =
+        (params.maxRecipients as number | undefined) ?? MAIL_TEXT_DEFAULT_MAX_RECIPIENTS;
       const accountParam = params.account as string | undefined;
       const envLimit = Number(process.env.MS365_MCP_READ_MAIL_TEXT_MAX_CHARS);
       const limit =
@@ -2407,7 +2420,7 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
                     : `${e?.code ?? x.status}: ${e?.message ?? ''}`.trim(),
               };
             }
-            return toMailTextEntry(x.body ?? {}, maxChars);
+            return toMailTextEntry(x.body ?? {}, maxChars, maxRecipients);
           });
         } else {
           const queryParams: Record<string, string> = {
@@ -2438,7 +2451,7 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
           });
           if (r.error) return r.error;
           entries = ((r.data?.value ?? []) as GraphMessage[]).map((m) =>
-            toMailTextEntry(m, maxChars)
+            toMailTextEntry(m, maxChars, maxRecipients)
           );
           const rawNext = r.data?.['@odata.nextLink'];
           if (typeof rawNext === 'string' && rawNext.length > 0) {
