@@ -40,6 +40,7 @@ const KNOWN_PARAM_NAMES = new Set([
   'headers',
   'accessToken',
   'maxChars',
+  'maxRecipients',
   'maxPages',
   'maxItems',
   'messageId',

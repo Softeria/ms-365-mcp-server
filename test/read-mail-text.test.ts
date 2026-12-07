@@ -512,9 +512,10 @@ describe('read-mail-text tool', () => {
     expect(r.isError).toBe(true);
     const { error } = parse(r as never);
     expect(error).toMatch(
-      /^Response would be [\d,]+ characters \(limit 80,000\)\. Largest: "Weekly digest" 60,000, "Re: contract" 30,000/
+      /^Response would be [\d,]+ characters \(limit 80,000\)\. Largest: "Weekly digest" 60,\d{3}, "Re: contract" 30,\d{3}/
     );
     expect(error).toContain('maxChars');
+    expect(error).toContain('maxRecipients');
     expect(
       parse((await tool.execute({ folderId: 'inbox', maxChars: 1000 }, c)) as never)
     ).toHaveLength(3);
@@ -522,6 +523,109 @@ describe('read-mail-text tool', () => {
     expect(parse((await tool.execute({ folderId: 'inbox' }, c)) as never)).toHaveLength(3);
     process.env.MS365_MCP_READ_MAIL_TEXT_MAX_CHARS = '200000';
     expect((await tool.execute({ folderId: 'inbox', maxChars: 100_000 }, c)).isError).toBeFalsy();
+  });
+
+  function people(n: number, tag: string) {
+    return Array.from({ length: n }, (_, i) => ({
+      emailAddress: { name: `${tag}${i}`, address: `${tag}${i}@example.com` },
+    }));
+  }
+
+  it('keeps 10 to and cc addresses each by default and counts the rest', async () => {
+    const many = {
+      ...msg('A', 'Alert', 'down'),
+      toRecipients: people(40, 't'),
+      ccRecipients: people(12, 'c'),
+    };
+    const few = msg('B', 'Hi', 'hello');
+    const { ctx: c } = ctx(() => ({ value: [many, few] }));
+    const [a, b] = parse((await tool.execute({ folderId: 'inbox' }, c)) as never);
+    expect(a.to).toHaveLength(10);
+    expect(a.to[0]).toBe('t0 <t0@example.com>');
+    expect(a.toMore).toBe(30);
+    expect(a.cc).toHaveLength(10);
+    expect(a.ccMore).toBe(2);
+    expect(b.to).toEqual(['J <j@example.com>']);
+    expect(b).not.toHaveProperty('toMore');
+    expect(b).not.toHaveProperty('ccMore');
+  });
+
+  it('maxRecipients raises the cap, and 0 keeps only the counts', async () => {
+    const many = {
+      ...msg('A', 'Alert', 'down'),
+      toRecipients: people(40, 't'),
+      ccRecipients: people(3, 'c'),
+    };
+    const { ctx: c } = ctx(() => ({ value: [many] }));
+    const [all] = parse(
+      (await tool.execute({ folderId: 'inbox', maxRecipients: 500 }, c)) as never
+    );
+    expect(all.to).toHaveLength(40);
+    expect(all).not.toHaveProperty('toMore');
+    const [none] = parse((await tool.execute({ folderId: 'inbox', maxRecipients: 0 }, c)) as never);
+    expect(none.to).toEqual([]);
+    expect(none.toMore).toBe(40);
+    expect(none.cc).toEqual([]);
+    expect(none.ccMore).toBe(3);
+  });
+
+  it('cuts only past the cap: exactly maxRecipients gives no count, one more gives 1', async () => {
+    const atCap = {
+      ...msg('A', 'Ten', 'x'),
+      toRecipients: people(10, 't'),
+      ccRecipients: people(11, 'c'),
+    };
+    const { ctx: c } = ctx(() => ({ value: [atCap] }));
+    const [a] = parse((await tool.execute({ folderId: 'inbox' }, c)) as never);
+    expect(a.to).toHaveLength(10);
+    expect(a).not.toHaveProperty('toMore');
+    expect(a.cc).toHaveLength(10);
+    expect(a.ccMore).toBe(1);
+  });
+
+  it('missing or empty recipient lists give [] and no count, also at maxRecipients 0', async () => {
+    const bare = { ...msg('A', 'Draft', 'x'), toRecipients: undefined, ccRecipients: [] };
+    const { ctx: c } = ctx(() => ({ value: [bare] }));
+    for (const args of [{}, { maxRecipients: 0 }]) {
+      const [a] = parse((await tool.execute({ folderId: 'inbox', ...args }, c)) as never);
+      expect(a.to).toEqual([]);
+      expect(a.cc).toEqual([]);
+      expect(a).not.toHaveProperty('toMore');
+      expect(a).not.toHaveProperty('ccMore');
+    }
+  });
+
+  it('messageIds: the $batch path applies maxRecipients too', async () => {
+    const many = { ...msg('A', 'Alert', 'down'), toRecipients: people(40, 't') };
+    const { ctx: c } = ctx(() => ({ responses: [{ id: '0', status: 200, body: many }] }));
+    const [d] = parse((await tool.execute({ messageIds: ['A'] }, c)) as never);
+    expect(d.to).toHaveLength(10);
+    expect(d.toMore).toBe(30);
+    const [z] = parse((await tool.execute({ messageIds: ['A'], maxRecipients: 3 }, c)) as never);
+    expect(z.to).toHaveLength(3);
+    expect(z.toMore).toBe(37);
+  });
+
+  it('leaves out the Largest clause when no message could be ranked', async () => {
+    process.env.MS365_MCP_READ_MAIL_TEXT_MAX_CHARS = '10';
+    const { ctx: c } = ctx(() => ({
+      responses: [{ id: '0', status: 404, body: { error: { code: 'ErrorItemNotFound' } } }],
+    }));
+    const { error } = parse((await tool.execute({ messageIds: ['A'] }, c)) as never);
+    expect(error).toMatch(/^Response would be [\d,]+ characters \(limit 10\)\. Narrow/);
+  });
+
+  it('counts recipients when naming the largest messages of an oversize result', async () => {
+    process.env.MS365_MCP_READ_MAIL_TEXT_MAX_CHARS = '20000';
+    const crowded = {
+      ...msg('A', 'Crowded', 'short'),
+      toRecipients: people(400, 'someone.with.a.long.name'),
+    };
+    const { ctx: c } = ctx(() => ({ value: [msg('B', 'Wordy', 'w'.repeat(3000)), crowded] }));
+    const r = await tool.execute({ folderId: 'inbox', maxRecipients: 500 }, c);
+    expect(r.isError).toBe(true);
+    expect(parse(r as never).error).toMatch(/Largest: "Crowded" [\d,]+, "Wordy"/);
+    expect((await tool.execute({ folderId: 'inbox' }, c)).isError).toBeFalsy();
   });
 
   it('validates raw arguments in execute (discovery mode skips zod) before calling Graph', async () => {
@@ -538,6 +642,12 @@ describe('read-mail-text tool', () => {
       { folderId: 'inbox', top: 2.5 },
       { folderId: 'inbox', maxChars: -1 },
       { folderId: 'inbox', maxChars: 0 },
+      { folderId: 'inbox', maxRecipients: -1 },
+      { folderId: 'inbox', maxRecipients: 501 },
+      { folderId: 'inbox', maxRecipients: 2.5 },
+      { folderId: 'inbox', maxRecipients: '5' },
+      { folderId: 'inbox', maxRecipients: null },
+      { messageIds: ['a'], maxRecipients: -1 },
       { folderId: 'inbox', filter: '' },
       { folderId: 'inbox', search: '  ' },
       { folderId: 'inbox', filter: 'x', search: 'y' },

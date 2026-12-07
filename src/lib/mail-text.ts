@@ -37,6 +37,11 @@ export const MAIL_TEXT_DEFAULT_MAX_RESPONSE_CHARS = 80_000;
 // in every update put the newest entry first, so the cut keeps it.
 export const MAIL_TEXT_DEFAULT_MAX_CHARS = 3_000;
 export const MAIL_TEXT_MAX_INPUT_CHARS = 300_000;
+// Mail to a distribution list can name dozens of people; the rest is a count.
+// 500 is Exchange Online's default recipient limit per message (to, cc and bcc
+// together; a tenant can raise it), so past it toMore/ccMore still count the rest.
+export const MAIL_TEXT_DEFAULT_MAX_RECIPIENTS = 10;
+export const MAIL_TEXT_MAX_RECIPIENTS = 500;
 export const MAIL_TEXT_SELECT =
   'id,subject,from,toRecipients,ccRecipients,receivedDateTime,hasAttachments,body';
 export const PREFER_TEXT_BODY = 'outlook.body-content-type="text"';
@@ -302,6 +307,7 @@ export interface MailTextArgs {
   orderby?: string;
   skiptoken?: string;
   maxChars?: number;
+  maxRecipients?: number;
 }
 
 /**
@@ -320,6 +326,9 @@ export function validateMailTextArgs(p: Record<string, unknown>): string | undef
   }
   if (p.maxChars !== undefined && !isInt(p.maxChars, 1, MAIL_TEXT_MAX_INPUT_CHARS)) {
     return `maxChars must be an integer from 1 to ${MAIL_TEXT_MAX_INPUT_CHARS}.`;
+  }
+  if (p.maxRecipients !== undefined && !isInt(p.maxRecipients, 0, MAIL_TEXT_MAX_RECIPIENTS)) {
+    return `maxRecipients must be an integer from 0 to ${MAIL_TEXT_MAX_RECIPIENTS}.`;
   }
   if (hasIds) {
     const ids = p.messageIds;
@@ -388,7 +397,9 @@ export interface MailTextEntry {
   id: string;
   from: string;
   to: string[];
+  toMore?: number;
   cc: string[];
+  ccMore?: number;
   subject: string;
   received?: string;
   hasAttachments: boolean;
@@ -430,7 +441,11 @@ export function cutText(s: string, n: number): string {
   return s.slice(0, c >= 0xd800 && c <= 0xdbff ? n - 1 : n);
 }
 
-export function toMailTextEntry(m: GraphMessage, maxChars?: number): MailTextEntry {
+export function toMailTextEntry(
+  m: GraphMessage,
+  maxChars?: number,
+  maxRecipients = MAIL_TEXT_DEFAULT_MAX_RECIPIENTS
+): MailTextEntry {
   const subject = m.subject ?? '';
   // A forward's quoted part IS the content: keep it.
   const keepQuoted = isForwardSubject(subject);
@@ -446,11 +461,15 @@ export function toMailTextEntry(m: GraphMessage, maxChars?: number): MailTextEnt
     text = cutText(text, maxChars);
     truncated = true;
   }
+  const to = m.toRecipients ?? [];
+  const cc = m.ccRecipients ?? [];
   return {
     id: m.id ?? '',
     from: formatAddress(m.from),
-    to: (m.toRecipients ?? []).map(formatAddress),
-    cc: (m.ccRecipients ?? []).map(formatAddress),
+    to: to.slice(0, maxRecipients).map(formatAddress),
+    ...(to.length > maxRecipients && { toMore: to.length - maxRecipients }),
+    cc: cc.slice(0, maxRecipients).map(formatAddress),
+    ...(cc.length > maxRecipients && { ccMore: cc.length - maxRecipients }),
     subject,
     received: m.receivedDateTime,
     hasAttachments: !!m.hasAttachments,
@@ -470,15 +489,18 @@ export function oversizeError(
   limit: number
 ): string {
   const fmt = (n: number) => n.toLocaleString('en-US');
+  // Sized as serialised, so long recipient lists count as well as the text.
   const largest = entries
     .filter((e): e is MailTextEntry => 'text' in e)
-    .sort((a, b) => b.text.length - a.text.length)
+    .map((e) => ({ e, entrySize: JSON.stringify(e).length }))
+    .sort((a, b) => b.entrySize - a.entrySize)
     .slice(0, 5)
-    .map((e) => `"${(e.subject || '(no subject)').slice(0, 60)}" ${fmt(e.text.length)}`)
+    .map(({ e, entrySize }) => `"${(e.subject || '(no subject)').slice(0, 60)}" ${fmt(entrySize)}`)
     .join(', ');
   return (
-    `Response would be ${fmt(size)} characters (limit ${fmt(limit)}). Largest: ${largest}. ` +
+    `Response would be ${fmt(size)} characters (limit ${fmt(limit)}). ` +
+    (largest ? `Largest: ${largest}. ` : '') +
     'Narrow the query (fewer messages via top, a filter such as a date range or sender, ' +
-    'specific messageIds) or set a smaller maxChars.'
+    'specific messageIds) or set a smaller maxChars or maxRecipients.'
   );
 }
