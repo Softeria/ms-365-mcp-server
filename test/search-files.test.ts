@@ -17,7 +17,7 @@ import { TOOL_CATEGORIES } from '../src/tool-categories.js';
 
 // search-files is search-query (POST /search/query) with its body fixed to driveItem
 // results. The caller fills three leaves of that body, queryString, size and from, through the
-// entry's bodyParams; nothing else the caller sends reaches the body.
+// entry's bodyParams, and may add a fourth, fields; nothing else the caller sends reaches the body.
 const TOOL = 'search-files';
 
 const FIXED_BODY = {
@@ -25,8 +25,12 @@ const FIXED_BODY = {
 };
 
 /** The exact body search-files has to send for this query, size and offset. */
-function sentBody(queryString: string, size = 10, from = 0) {
-  return { requests: [{ entityTypes: ['driveItem'], query: { queryString }, from, size }] };
+function sentBody(queryString: string, size = 10, from = 0, fields?: string[]) {
+  return {
+    requests: [
+      { entityTypes: ['driveItem'], query: { queryString }, from, size, ...(fields && { fields }) },
+    ],
+  };
 }
 
 type BodyParamConfig = {
@@ -288,6 +292,52 @@ describe.each(MODES)('search-files through %s', (mode) => {
     expect(graphClient.graphRequest).toHaveBeenCalledTimes(1);
   });
 
+  it('sends no fields key when the caller gives none: the body is the one sent before fields existed', async () => {
+    const graphClient = mockGraphClient();
+    const result = await searchFiles(mode, graphClient)({ queryString: 'x' });
+    expect(result.isError, result.content[0]?.text).not.toBe(true);
+    expect(lastRequest(graphClient)[1].body).toBe(
+      '{"requests":[{"entityTypes":["driveItem"],"query":{"queryString":"x"},"from":0,"size":10}]}'
+    );
+  });
+
+  it('sends the fields the caller gives as requests[0].fields, as written', async () => {
+    const fields = ['title', 'author', 'listId'];
+    const graphClient = mockGraphClient();
+    const result = await searchFiles(
+      mode,
+      graphClient
+    )({ queryString: 'x', size: 50, from: 50, fields });
+    expect(result.isError, result.content[0]?.text).not.toBe(true);
+    expect(sent(graphClient)).toStrictEqual(sentBody('x', 50, 50, fields));
+  });
+
+  it('forgets the fields of one call in the next', async () => {
+    const graphClient = mockGraphClient();
+    const call = searchFiles(mode, graphClient);
+    await call({ queryString: 'first', fields: ['title'] });
+    expect(sent(graphClient)).toStrictEqual(sentBody('first', 10, 0, ['title']));
+    await call({ queryString: 'second' });
+    expect(sent(graphClient)).toStrictEqual(sentBody('second'));
+    expect(buildToolsRegistry(false, true).get(TOOL)?.config?.fixedBody).toStrictEqual(FIXED_BODY);
+  });
+
+  it.each([
+    { fields: [] },
+    { fields: [''] },
+    { fields: 'title' },
+    { fields: ['title', 5] },
+    { fields: { title: true } },
+    { fields: null },
+  ])('refuses fields $fields, without calling Graph', async ({ fields }) => {
+    const graphClient = mockGraphClient();
+    const call = await readyToCall(graphClient);
+    const refused = await call({ queryString: 'x', fields });
+    expect(refused.isError).toBe(true);
+    expect(refused.content[0].text).toContain('fields');
+    expect(graphClient.graphRequest).toHaveBeenCalledTimes(1);
+  });
+
   it.each([{ $select: 'id' }, { select: 'id' }, { $filter: "name eq 'a'" }, { $top: 5 }])(
     'refuses OData option %j, which would go out in the URL',
     async (option) => {
@@ -300,7 +350,7 @@ describe.each(MODES)('search-files through %s', (mode) => {
     }
   );
 
-  it('reads queryString, size and from as its own params, not as unrecognized ones', async () => {
+  it('reads queryString, size, from and fields as its own params, not as unrecognized ones', async () => {
     const warn = vi.spyOn(logger, 'warn');
     const dropped = () =>
       warn.mock.calls
@@ -308,7 +358,7 @@ describe.each(MODES)('search-files through %s', (mode) => {
         .filter((message) => message.includes('Dropping unrecognized parameter'));
     const graphClient = mockGraphClient();
     const call = searchFiles(mode, graphClient);
-    await call({ queryString: 'x', size: 5, from: 5 });
+    await call({ queryString: 'x', size: 5, from: 5, fields: ['title'] });
     expect(graphClient.graphRequest).toHaveBeenCalledTimes(1);
     expect(dropped()).toEqual([]);
     // The spy does see a param that really is unknown
@@ -318,15 +368,19 @@ describe.each(MODES)('search-files through %s', (mode) => {
 });
 
 describe('search-files as registered for prod (no --discovery)', () => {
-  it('serves queryString as its only required param, and size and from as optional integers', () => {
+  it('serves queryString as its only required param, size and from as optional integers, and fields as an optional array of strings', () => {
     const { inputSchema } = registered(mockGraphClient());
     const served = serveToolInputSchema(inputSchema.shape) as {
       required?: string[];
-      properties: Record<string, { type?: string; description?: string; anyOf?: unknown[] }>;
+      properties: Record<
+        string,
+        { type?: string; description?: string; anyOf?: unknown[]; items?: unknown }
+      >;
     };
     expect(served.required).toEqual(['queryString']);
     expect(Object.keys(served.properties).sort()).toEqual([
       'excludeResponse',
+      'fields',
       'from',
       'includeHeaders',
       'queryString',
@@ -342,6 +396,11 @@ describe('search-files as registered for prod (no --discovery)', () => {
     expect(served.properties.queryString.description).toMatch(/\S/);
     expect(served.properties.size.description).toMatch(/\S/);
     expect(served.properties.from.description).toMatch(/\S/);
+    expect(served.properties.fields).toMatchObject({
+      type: 'array',
+      items: { type: 'string' },
+    });
+    expect(served.properties.fields.description).toMatch(/\S/);
   });
 
   it('parses size "10" to 10 on the way in, as the SDK does with the arguments', () => {
@@ -350,6 +409,8 @@ describe('search-files as registered for prod (no --discovery)', () => {
     expect(inputSchema.parse({ queryString: 'x' }).size).toBeUndefined();
     expect(inputSchema.parse({ queryString: 'x', from: '0' }).from).toBe(0);
     expect(inputSchema.parse({ queryString: 'x' }).from).toBeUndefined();
+    expect(inputSchema.parse({ queryString: 'x', fields: ['title'] }).fields).toEqual(['title']);
+    expect(inputSchema.parse({ queryString: 'x' }).fields).toBeUndefined();
   });
 
   it.each([
@@ -364,6 +425,9 @@ describe('search-files as registered for prod (no --discovery)', () => {
     { queryString: 'x', from: -1 },
     { queryString: 'x', from: '-1' },
     { queryString: 'x', from: 2.5 },
+    { queryString: 'x', fields: [] },
+    { queryString: 'x', fields: 'title' },
+    { queryString: 'x', fields: [''] },
   ])('refuses %j before the handler runs', (args) => {
     const { inputSchema } = registered(mockGraphClient());
     expect(inputSchema.safeParse(args).success).toBe(false);
@@ -389,11 +453,16 @@ describe('search-files in discovery mode (get-tool-schema)', () => {
     return describeToolSchema(entry!.tool, entry!.config);
   }
 
-  it('lists queryString (required), size and from (optional) as top-level params, and no body', () => {
+  it('lists queryString (required), size, from and fields (optional) as top-level params, and no body', () => {
     const schema = described();
     expect(schema.method).toBe('POST');
     expect(schema.path).toBe('/search/query');
-    expect(schema.parameters.map((p) => p.name).sort()).toEqual(['from', 'queryString', 'size']);
+    expect(schema.parameters.map((p) => p.name).sort()).toEqual([
+      'fields',
+      'from',
+      'queryString',
+      'size',
+    ]);
     const byName = Object.fromEntries(schema.parameters.map((p) => [p.name, p]));
     expect(byName.queryString).toMatchObject({
       in: 'Query',
@@ -408,12 +477,17 @@ describe('search-files in discovery mode (get-tool-schema)', () => {
     expect((byName.from.schema as { anyOf?: unknown[] }).anyOf).toEqual(
       expect.arrayContaining([expect.objectContaining({ type: 'integer', minimum: 0 })])
     );
+    expect(byName.fields).toMatchObject({
+      in: 'Query',
+      required: false,
+      schema: { type: 'array', items: { type: 'string' } },
+    });
   });
 
   it('describes each body param with the schema normal registration serves', () => {
     const parameters = described().parameters;
     const shape = registered(mockGraphClient()).inputSchema.shape;
-    for (const name of ['queryString', 'size', 'from']) {
+    for (const name of ['queryString', 'size', 'from', 'fields']) {
       const schema = shape[name];
       expect(schema, `registered ${name}`).toBeDefined();
       const inner = schema instanceof z.ZodOptional ? (schema.unwrap() as z.ZodTypeAny) : schema;
@@ -566,9 +640,9 @@ describe('search-files: shipped config', () => {
     expect(e.fixedBody).toStrictEqual(FIXED_BODY);
   });
 
-  it('lets the caller fill queryString (required), size (at least 1) and from (at least 0), nothing else', () => {
+  it('lets the caller fill queryString (required), size (at least 1), from (at least 0) and fields, nothing else', () => {
     const { bodyParams } = entry();
-    expect(Object.keys(bodyParams ?? {}).sort()).toEqual(['from', 'queryString', 'size']);
+    expect(Object.keys(bodyParams ?? {}).sort()).toEqual(['fields', 'from', 'queryString', 'size']);
     expect(bodyParams!.queryString).toMatchObject({
       target: ['requests', 0, 'query', 'queryString'],
       type: 'string',
@@ -586,6 +660,11 @@ describe('search-files: shipped config', () => {
       minimum: 0,
     });
     expect(bodyParams!.from.required ?? false).toBe(false);
+    expect(bodyParams!.fields).toMatchObject({
+      target: ['requests', 0, 'fields'],
+      type: 'stringArray',
+    });
+    expect(bodyParams!.fields.required ?? false).toBe(false);
   });
 
   it('tells the model the search is KQL keywords, in the description rather than a tip', () => {
@@ -667,6 +746,32 @@ describe('body-params, the mechanism under search-files', () => {
     const result = buildFixedBody(structuredClone(FIXED), PARAMS, params);
     expect(result.body).toBeUndefined();
     expect(result.error).toBeTruthy();
+  });
+
+  it('adds a stringArray param at its target only when the caller gives it', async () => {
+    const { buildFixedBody, bodyParamSchemas } = await loadBodyParams();
+    const params: Record<string, BodyParamConfig> = {
+      ...PARAMS,
+      list: { target: ['a', 1, 'list'], type: 'stringArray', description: 'A list.' },
+    };
+    const fixedBody = structuredClone(FIXED);
+    expect(buildFixedBody(fixedBody, params, { text: 'x' }).body).toStrictEqual({
+      a: [{ keep: 1 }, { b: { c: 'x' } }],
+      n: 3,
+    });
+    expect(buildFixedBody(fixedBody, params, { text: 'x', list: ['p', 'q'] }).body).toStrictEqual({
+      a: [{ keep: 1 }, { b: { c: 'x' }, list: ['p', 'q'] }],
+      n: 3,
+    });
+    expect(fixedBody).toStrictEqual(FIXED);
+    for (const list of [[], [''], 'p', ['p', 1]]) {
+      const result = buildFixedBody(fixedBody, params, { text: 'x', list });
+      expect(result.body, JSON.stringify(list)).toBeUndefined();
+      expect(result.error, JSON.stringify(list)).toBeTruthy();
+    }
+    const schema = bodyParamSchemas(params).list;
+    expect(schema.isOptional()).toBe(true);
+    expect(schema.safeParse(['p'])).toMatchObject({ success: true, data: ['p'] });
   });
 
   it('builds one schema per param, optional unless required, with the minimum on both integer forms', async () => {

@@ -123,8 +123,10 @@ function bodyParamProblems(e: Partial<Endpoint> & { toolName: string }): string[
     if (RESERVED_PARAM_NAMES.has(name.toLowerCase()) || pathParams.includes(name.toLowerCase())) {
       problems.push(`${label}: the name is already taken`);
     }
-    if (param.type !== 'string' && param.type !== 'integer') {
-      problems.push(`${label}: type ${JSON.stringify(param.type)} is not string or integer`);
+    if (param.type !== 'string' && param.type !== 'integer' && param.type !== 'stringArray') {
+      problems.push(
+        `${label}: type ${JSON.stringify(param.type)} is not string, integer or stringArray`
+      );
     }
     if (typeof param.description !== 'string' || param.description.trim() === '') {
       problems.push(`${label}: no description`);
@@ -141,6 +143,29 @@ function bodyParamProblems(e: Partial<Endpoint> & { toolName: string }): string[
     const key = JSON.stringify(param.target);
     if (targets.has(key)) problems.push(`${label}: another param fills ${key}`);
     targets.add(key);
+
+    if (param.type === 'stringArray') {
+      // Optional, and on a key fixedBody does not hold: left out, the body goes out as it is
+      if (param.required) problems.push(`${label}: a stringArray param is optional`);
+      const target = Array.isArray(param.target) ? param.target : [];
+      const parent =
+        target.length === 1
+          ? { found: true, value: e.fixedBody as unknown }
+          : resolveTarget(e.fixedBody, target.slice(0, -1));
+      const last = target[target.length - 1];
+      if (
+        !parent.found ||
+        typeof last !== 'string' ||
+        parent.value === null ||
+        typeof parent.value !== 'object' ||
+        Array.isArray(parent.value)
+      ) {
+        problems.push(`${label}: target ${key} is not a key of an object in fixedBody`);
+      } else if (Object.prototype.hasOwnProperty.call(parent.value, last)) {
+        problems.push(`${label}: target ${key} is already in fixedBody`);
+      }
+      continue;
+    }
 
     const leaf = resolveTarget(e.fixedBody, param.target);
     if (!leaf.found) {
@@ -319,6 +344,7 @@ describe('endpoints.json validation', () => {
     });
 
     const text = { target: ['q'], type: 'string', required: true, description: 'Query.' };
+    const list = { target: ['f'], type: 'stringArray', description: 'Fields.' };
     it.each([
       ['bodyParams with no fixedBody', { bodyParams: { q: text } }],
       ['a target missing from fixedBody', { fixedBody: { a: '' }, bodyParams: { q: text } }],
@@ -357,6 +383,22 @@ describe('endpoints.json validation', () => {
       ],
       ['a name the runtime already reads', { fixedBody: { q: '' }, bodyParams: { account: text } }],
       [
+        'a stringArray param on a key fixedBody already holds',
+        { fixedBody: { q: '', f: [] }, bodyParams: { f: { ...list, target: ['f'] } } },
+      ],
+      [
+        'a stringArray param under a parent missing from fixedBody',
+        { fixedBody: { q: '' }, bodyParams: { f: { ...list, target: ['a', 'f'] } } },
+      ],
+      [
+        'a stringArray param at an array index',
+        { fixedBody: { a: [''] }, bodyParams: { f: { ...list, target: ['a', 1] } } },
+      ],
+      [
+        'a required stringArray param',
+        { fixedBody: { q: '' }, bodyParams: { f: { ...list, required: true } } },
+      ],
+      [
         'two params on one leaf',
         { fixedBody: { q: '' }, bodyParams: { q: text, other: { ...text, required: false } } },
       ],
@@ -375,6 +417,7 @@ describe('endpoints.json validation', () => {
           bodyParams: {
             s: { target: ['a', 0, 'q', 's'], type: 'string', required: true, description: 'S.' },
             n: { target: ['a', 0, 'n'], type: 'integer', minimum: 1, description: 'N.' },
+            f: { target: ['a', 0, 'f'], type: 'stringArray', description: 'F.' },
           },
         })
       ).toEqual([]);
