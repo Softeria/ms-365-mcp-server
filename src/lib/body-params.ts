@@ -1,9 +1,13 @@
 import { z } from 'zod';
 
-/** A leaf of a fixedBody the caller may fill, keyed in bodyParams by its param name. */
+/**
+ * A leaf of a fixedBody the caller may fill, keyed in bodyParams by its param name. A string
+ * or integer param fills a leaf fixedBody already holds. A stringArray param is optional and
+ * adds a key fixedBody does not hold, so the body is unchanged when the caller leaves it out.
+ */
 export interface BodyParamConfig {
   target: Array<string | number>;
-  type: 'string' | 'integer';
+  type: 'string' | 'integer' | 'stringArray';
   description: string;
   required?: boolean;
   minimum?: number;
@@ -18,6 +22,8 @@ function bodyParamSchema(config: BodyParamConfig): z.ZodTypeAny {
       .min(config.minimum ?? Number.MIN_SAFE_INTEGER);
     // A digit string is read as its number, under the same minimum as a number
     schema = z.union([whole, z.string().regex(/^\d+$/).transform(Number).pipe(whole)]);
+  } else if (config.type === 'stringArray') {
+    schema = z.array(z.string().min(1)).min(1);
   } else {
     schema = z.string();
     if (config.required) schema = (schema as z.ZodString).min(1);

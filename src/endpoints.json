@@ -2777,6 +2777,11 @@
         "type": "integer",
         "minimum": 0,
         "description": "Offset of the first hit, 0 by default. While moreResultsAvailable is true, the next page starts at the previous from plus the previous size."
+      },
+      "fields": {
+        "target": ["requests", 0, "fields"],
+        "type": "stringArray",
+        "description": "Properties to return for each hit instead of the full driveItem, to keep the result small. Names are search (SharePoint managed) properties, such as title, author, listId; Graph ignores the ones it does not know. They come back under resource.listItem.fields, and the hit may then lack resource.id and resource.parentReference: ask for the identifiers you need."
       }
     }
   },

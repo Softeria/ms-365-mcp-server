@@ -263,6 +263,7 @@ describe('strict-params mode (issue #861)', () => {
           queryString: 'roadmap',
           size: 5,
           from: 0,
+          fields: ['title'],
         },
       });
       expect(searchResult.isError).toBeFalsy();
