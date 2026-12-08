@@ -202,7 +202,7 @@
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
-    "llmTip": "Create a reply draft in a shared mailbox preserving thread metadata (conversationId, In-Reply-To, References). The 'user-id' is the shared mailbox email address (e.g. support@contoso.com). Does not send — use send-shared-mailbox-draft to send afterwards. Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400.",
+    "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Creates an unsent reply draft in the shared mailbox and preserves thread metadata (conversationId, In-Reply-To, References). Set 'user-id' to the shared mailbox email address (e.g. support@contoso.com). Use send-shared-mailbox-draft to send it. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400.",
     "mcpApp": {
       "view": "mail-draft",
       "tools": {
@@ -223,7 +223,7 @@
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
-    "llmTip": "Create a reply-all draft in a shared mailbox preserving thread metadata (conversationId, In-Reply-To, References). The 'user-id' is the shared mailbox email address. Does not send — use send-shared-mailbox-draft to send afterwards. Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400.",
+    "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Creates an unsent reply-all draft in the shared mailbox and preserves thread metadata (conversationId, In-Reply-To, References). Set 'user-id' to the shared mailbox email address. Use send-shared-mailbox-draft to send it. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400.",
     "mcpApp": {
       "view": "mail-draft",
       "tools": {
@@ -479,7 +479,7 @@
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
-    "llmTip": "Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
+    "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
     "mcpApp": {
       "view": "mail-draft",
       "tools": {
@@ -499,7 +499,7 @@
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
-    "llmTip": "Message.body (contentType 'html' for HTML) replaces the whole draft body, dropping the quoted history; 'comment' keeps it. Specifying both 'comment' and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
+    "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
     "mcpApp": {
       "view": "mail-draft",
       "tools": {
