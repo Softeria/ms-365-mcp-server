@@ -225,6 +225,30 @@ describe('per-tool behavior on the real tool surface', () => {
     });
   });
 
+  it('names plain query params without $ in the hint, and accepts them as named', async () => {
+    const viewDelta = registered('list-calendar-view-delta').handler;
+    const result = await viewDelta({ select: 'id' });
+    const { supported } = JSON.parse(result.content[0].text);
+    expect(supported).toEqual(['startDateTime', 'endDateTime', '$skiptoken']);
+
+    // The names exactly as the hint gave them must reach Graph
+    await viewDelta({
+      [supported[0]]: '2026-01-01T00:00:00Z',
+      [supported[1]]: '2026-01-08T00:00:00Z',
+      [supported[2]]: 'next-page',
+    });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    const sent = new URLSearchParams(url.slice(url.indexOf('?') + 1));
+    expect([...sent.keys()].sort()).toEqual(['$skiptoken', 'endDateTime', 'startDateTime']);
+    expect(sent.get('startDateTime')).toBe('2026-01-01T00:00:00Z');
+  });
+
+  it('does not take a double $ for an OData option', async () => {
+    await registered('list-chats').handler({ $$top: 5 });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    expect(url).not.toContain('top');
+  });
+
   it('rejects $select on list-todo-tasks before calling Graph, and still sends $orderby', async () => {
     const tasks = registered('list-todo-tasks').handler;
     const result = await tasks({ todoTaskListId: 'l1', select: 'id,title' });
