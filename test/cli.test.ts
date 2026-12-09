@@ -61,6 +61,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_EXPECTED_HOME_ACCOUNT_ID;
     delete process.env.MS365_MCP_AUTH_CACHE_COMMAND;
     delete process.env.MS365_MCP_BLOB_OUTPUT;
+    delete process.env.MS365_MCP_STRUCTURED_OUTPUT;
     delete process.env.MS365_MCP_STRICT_PARAMS;
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
@@ -78,6 +79,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_HTTP_LOCAL_FILE_TOOLS;
     delete process.env.MS365_MCP_ENABLE_MCP_APPS;
     delete process.env.MS365_MCP_BLOB_OUTPUT;
+    delete process.env.MS365_MCP_STRUCTURED_OUTPUT;
     delete process.env.MS365_MCP_STRICT_PARAMS;
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
@@ -284,6 +286,22 @@ describe('CLI Module', () => {
       parseArgs();
 
       expect(process.env.MS365_MCP_BLOB_OUTPUT).toBeUndefined();
+    });
+
+    it('should fold --structured-output into MS365_MCP_STRUCTURED_OUTPUT', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ structuredOutput: true });
+
+      parseArgs();
+
+      expect(process.env.MS365_MCP_STRUCTURED_OUTPUT).toBe('true');
+    });
+
+    it('should leave MS365_MCP_STRUCTURED_OUTPUT unset without --structured-output', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({});
+
+      parseArgs();
+
+      expect(process.env.MS365_MCP_STRUCTURED_OUTPUT).toBeUndefined();
     });
 
     it('should use MS365_MCP_ALLOWED_SCOPES as a fallback', () => {

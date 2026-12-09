@@ -68,6 +68,7 @@ import {
   IF_MATCH_PARAM_DESCRIPTION,
 } from './lib/param-descriptions.js';
 import { getDefaultTimezone } from './lib/default-timezone.js';
+import { graphToolOutputSchema, structuredContentFromText } from './lib/output-schema.js';
 import { describePathParam } from './lib/path-params.js';
 import {
   graphQueryParamName,
@@ -4351,10 +4352,19 @@ async function executeGraphTool(
       ...recipientAuditFields(body),
     });
 
+    // A tool that declares an output schema must answer structuredContent, so parse back
+    // the JSON its text block already carries (--toon and the envelope paths declare no
+    // schema; see lib/output-schema.ts).
+    const structured =
+      !response.isError && graphToolOutputSchema(tool, config, graphClient)
+        ? structuredContentFromText(response.content[0]?.text, tool.alias)
+        : undefined;
+
     return {
       content,
       _meta: response._meta,
       isError: response.isError,
+      ...(structured ? { structuredContent: structured } : {}),
     };
   } catch (error) {
     const err = error as { name?: string; code?: string | number; status?: string | number };
@@ -4595,6 +4605,7 @@ function registerGraphToolWithMcp(
 
   const appBinding = options.mcpApps ? endpointConfig?.mcpApp : undefined;
   const appMeta = appBinding ? mcpAppToolMeta(appBinding, tool.alias) : undefined;
+  const outputSchema = graphToolOutputSchema(tool, endpointConfig, graphClient);
 
   // .loose() object, not a raw shape - the SDK wraps raw shapes in z.object()
   // and strips unknown keys before the handler runs, which is exactly how #569's
@@ -4608,6 +4619,10 @@ function registerGraphToolWithMcp(
         z.object(fit?.paramSchema ?? paramSchema).loose(),
         tool.alias
       ),
+      // The operation's success-response schema, for the read-only tools whose result is
+      // the Graph body (opt-in; see lib/output-schema.ts). executeGraphTool asks the
+      // same function, so a tool that declares one always answers structuredContent.
+      ...(outputSchema ? { outputSchema } : {}),
       annotations: {
         title: tool.alias,
         readOnlyHint: isReadOnlyTool,

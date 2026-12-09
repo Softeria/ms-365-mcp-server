@@ -165,9 +165,10 @@ export function createAndSaveSimplifiedOpenAPI(
     }
   }
 
-  if (apiVersion === 'beta') {
-    normalizeWildcardSuccessResponses(openApiSpec.paths);
-  }
+  // Both specs: Microsoft declares most success responses under the wildcard `2XX`, which
+  // openapi-zod-client ignores - every endpoint's `response` then generates as z.void()
+  // and no tool can declare an outputSchema from it.
+  normalizeWildcardSuccessResponses(openApiSpec.paths);
 
   if (openApiSpec.components && openApiSpec.components.schemas) {
     removeODataTypeRecursively(openApiSpec.components.schemas);
