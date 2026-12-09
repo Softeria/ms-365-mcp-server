@@ -212,6 +212,19 @@ describe('per-tool behavior on the real tool surface', () => {
     expect(url).toContain('$skiptoken=next-page');
   });
 
+  it('names the query options a tool supports when it rejects one', async () => {
+    const result = await registered('list-channel-messages').handler({
+      teamId: 't1',
+      channelId: 'c1',
+      select: 'id',
+    });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'invalid_query_parameter',
+      parameter: '$select',
+      supported: ['$top', '$expand', '$skiptoken'],
+    });
+  });
+
   it('rejects $select on list-todo-tasks before calling Graph, and still sends $orderby', async () => {
     const tasks = registered('list-todo-tasks').handler;
     const result = await tasks({ todoTaskListId: 'l1', select: 'id,title' });
