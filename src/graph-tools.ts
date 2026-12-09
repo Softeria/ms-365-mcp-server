@@ -3545,6 +3545,9 @@ async function executeGraphTool(
                   message: schema
                     ? 'Value does not match the query contract. Check get-tool-schema.'
                     : 'This endpoint does not support this query parameter.',
+                  ...(!schema && config?.queryParams
+                    ? { supported: config.queryParams.map((name) => `$${name}`) }
+                    : {}),
                 }),
               },
             ],
