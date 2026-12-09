@@ -69,7 +69,11 @@ import {
 } from './lib/param-descriptions.js';
 import { getDefaultTimezone } from './lib/default-timezone.js';
 import { describePathParam } from './lib/path-params.js';
-import { queryParameterSchema } from './lib/query-parameter-schema.js';
+import {
+  graphQueryParamName,
+  isODataQueryOption,
+  queryParameterSchema,
+} from './lib/query-parameter-schema.js';
 import {
   anyFieldPresent,
   isTransportEnvelope,
@@ -3492,25 +3496,13 @@ async function executeGraphTool(
         continue;
       }
 
-      // Ok, so, MCP clients (such as claude code) doesn't support $ in parameter names,
-      // and others might not support __, so we strip them in hack.ts and restore them here
-      const odataParams = [
-        'filter',
-        'select',
-        'expand',
-        'orderby',
-        'skip',
-        'skiptoken',
-        'top',
-        'count',
-        'search',
-        'format',
-      ];
-      // Handle both "top" and "$top" formats - strip $ if present, then re-add it
-      const bareParamName = paramName.startsWith('$') ? paramName.slice(1) : paramName;
-      const isOdataParam = odataParams.includes(bareParamName.toLowerCase());
-      const normalizedParamName = isOdataParam ? bareParamName.toLowerCase() : bareParamName;
-      const fixedParamName = isOdataParam ? `$${normalizedParamName}` : paramName;
+      // Handle both "top" and "$top" formats. One helper decides, so the name checked and
+      // the name sent can't disagree ($$top is neither)
+      const isOdataParam = isODataQueryOption(paramName);
+      const fixedParamName = graphQueryParamName(paramName);
+      const normalizedParamName = isOdataParam
+        ? fixedParamName.slice(1)
+        : paramName.replace(/^\$/, '');
       // Convert kebab-case param names to camelCase for path param matching.
       // endpoints.json uses {message-id} but hack.ts extracts :messageId (camelCase) from the path.
       // LLMs may pass "message-id" (kebab) — we normalize so both forms work.
@@ -3546,7 +3538,7 @@ async function executeGraphTool(
                     ? 'Value does not match the query contract. Check get-tool-schema.'
                     : 'This endpoint does not support this query parameter.',
                   ...(!schema && config?.queryParams
-                    ? { supported: config.queryParams.map((name) => `$${name}`) }
+                    ? { supported: config.queryParams.map(graphQueryParamName) }
                     : {}),
                 }),
               },
