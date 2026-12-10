@@ -19,7 +19,11 @@ const auth = {
 type JsonSchema = Record<string, unknown>;
 
 /** A client connected to a server carrying just the named tools. */
-async function connect(toolNames: string[], outputFormat: 'json' | 'toon' = 'json') {
+async function connect(
+  toolNames: string[],
+  outputFormat: 'json' | 'toon' = 'json',
+  orgMode = false
+) {
   const graphClient = new GraphClient(
     auth as never,
     { clientId: 'c', tenantId: 't', cloudType: 'global' },
@@ -29,6 +33,7 @@ async function connect(toolNames: string[], outputFormat: 'json' | 'toon' = 'jso
   registerGraphTools(server, graphClient, {
     authManager: auth as never,
     enabledTools: `^(${toolNames.join('|')})$`,
+    orgMode,
   });
   const [a, b] = InMemoryTransport.createLinkedPair();
   await server.connect(a);
@@ -125,6 +130,50 @@ describe('Graph tool output schemas', () => {
     // Nothing is promised: $select, paging and excludeResponse all answer a subset
     expect(schema.required).toBeUndefined();
     expect(schema.additionalProperties).toBe(true);
+    await close();
+  });
+
+  it('types every leaf as its bare type, with none of the checks the spec puts on it', async () => {
+    const { tools, close } = await connect(['list-mail-messages', 'list-planner-task-messages']);
+    const propertiesOf = (name: string) =>
+      (tools.find((tool) => tool.name === name)!.outputSchema as JsonSchema).properties as Record<
+        string,
+        JsonSchema
+      >;
+    const message = (notNull(notNull(propertiesOf('list-mail-messages').value).items).properties ??
+      {}) as Record<string, JsonSchema>;
+    const planner = (notNull(notNull(propertiesOf('list-planner-task-messages').value).items)
+      .properties ?? {}) as Record<string, JsonSchema>;
+
+    // An enum: the names the spec lists are not what Graph sends (see the next test)
+    expect(notNull(message.importance)).toEqual({ type: ['string', 'null'] });
+    // An int, and a date-time the spec leaves undescribed - a described one was already bare
+    expect(propertiesOf('list-mail-messages')['@odata.count']).toEqual({
+      type: ['number', 'null'],
+    });
+    expect(notNull(planner.deletedDateTime)).toEqual({ type: ['string', 'null'] });
+    await close();
+  });
+
+  it('validates a comma-joined flags enum, which the spec names no value for', async () => {
+    // What a chatMessage update answers: the flags of verdictDetails joined into one
+    // string, and in PascalCase - none of it a name the published enum lists
+    const chatMessage = {
+      id: '1',
+      policyViolation: {
+        verdictDetails: 'AllowFalsePositiveOverride, AllowOverrideWithoutJustification',
+      },
+    };
+    graphReturns(chatMessage);
+    const { client, close } = await connect(['get-chat-message'], 'json', true);
+
+    const result = await client.callTool({
+      name: 'get-chat-message',
+      arguments: { chatId: '19:chat', chatMessageId: '1' },
+    });
+
+    expect(result.isError, JSON.stringify(result)).not.toBe(true);
+    expect(result.structuredContent).toEqual(chatMessage);
     await close();
   });
 

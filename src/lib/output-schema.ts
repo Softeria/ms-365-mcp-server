@@ -26,9 +26,9 @@ import { withServedInputSchema } from './body-schema-budget.js';
  * and `excludeResponse` all hand back a subset — so every property is optional and
  * nullable, and unknown keys pass: the server rejects a result its own schema refuses
  * (and so does a validating client), and a working read must not start failing over a
- * key the spec got wrong. A leaf keeps the type, enum and format the spec gives it, so a
- * value the spec types wrongly can still fail. Those are the published checks; nulls and
- * missing keys were the ones Graph breaks in practice.
+ * key the spec got wrong. A leaf keeps its type and nothing else: a flags enum arrives
+ * comma-joined ('docEdit, edit, forward, print'), so the published enums and formats
+ * would fail a working read as well.
  */
 
 /**
@@ -37,8 +37,8 @@ import { withServedInputSchema } from './body-schema-budget.js';
  * (an open object, an array) and loses its shape. An array is not a level of its own —
  * the entity in a collection's `value` is read at the depth the collection sits at.
  *
- * 2 types every property a list result hands back directly (`subject` is a string,
- * `importance` one of four names) and names the complex ones as open objects; a get of
+ * 2 types every property a list result hands back directly (`subject` is a string, and so
+ * is `importance`, enum or not) and names the complex ones as open objects; a get of
  * one entity, where the entity is the response itself, goes one level further and types
  * `body.content` and `start.dateTime` as well. That is as deep as the bytes allow:
  * measured over the full org read surface (176 tools), 2 serves 454 KiB of schema and 3
@@ -69,22 +69,18 @@ export function isStructuredOutputEnabled(): boolean {
   return /^(1|true)$/i.test(process.env.MS365_MCP_STRUCTURED_OUTPUT ?? '');
 }
 
-/** Keep a rebuilt node's `.describe()` text, which rebuilding would otherwise drop. */
-function withDescription(rebuilt: z.ZodTypeAny, original: z.ZodTypeAny, keep = true): z.ZodTypeAny {
-  return keep && original.description ? rebuilt.describe(original.description) : rebuilt;
-}
-
 /**
- * Drop a scalar's description while keeping its type. zod has no "undescribe", so rebuild
- * from the type - the Graph leaf kinds are covered and anything else keeps its text
- * rather than losing what it is. Same approach as body-schema-budget's pruning.
+ * Rebuild a leaf as its bare type, dropping its description and every check the spec
+ * puts on it - an enum's names, a regex, a date-time, an int. Graph sends a flags enum
+ * comma-joined (`usageRightsIncluded` answers 'docEdit, edit, forward, print'), so even
+ * the published values are not a promise the schema can keep. zod has no "uncheck", so
+ * rebuild from the type - the Graph leaf kinds are covered and anything else keeps what
+ * it is. Same approach as body-schema-budget's pruning.
  */
-function withoutDescription(schema: z.ZodTypeAny): z.ZodTypeAny {
-  if (!schema.description) return schema;
-  if (schema instanceof z.ZodString) return z.string();
+function bareLeaf(schema: z.ZodTypeAny): z.ZodTypeAny {
+  if (schema instanceof z.ZodString || schema instanceof z.ZodEnum) return z.string();
   if (schema instanceof z.ZodNumber) return z.number();
   if (schema instanceof z.ZodBoolean) return z.boolean();
-  if (schema instanceof z.ZodEnum) return z.enum(schema.options as [string, ...string[]]);
   return schema;
 }
 
@@ -154,7 +150,7 @@ function rebuildForOutput(schema: z.ZodTypeAny, depth: number): z.ZodTypeAny {
       ]
     );
   }
-  return withoutDescription(schema);
+  return bareLeaf(schema);
 }
 
 /**
