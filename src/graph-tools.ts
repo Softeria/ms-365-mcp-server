@@ -70,9 +70,11 @@ import {
 import { getDefaultTimezone } from './lib/default-timezone.js';
 import { describePathParam } from './lib/path-params.js';
 import {
-  graphQueryParamName,
-  isODataQueryOption,
+  findQueryParameter,
+  missingQueryOption,
   queryParameterSchema,
+  specQueryOptions,
+  withSkiptoken,
 } from './lib/query-parameter-schema.js';
 import {
   anyFieldPresent,
@@ -264,6 +266,8 @@ const allEndpoints = [
     logger.error(m)
   ),
 ];
+
+const SPEC_QUERY_OPTIONS = withSkiptoken(specQueryOptions(allEndpoints));
 
 /**
  * Prefix beta-version tools with a [beta] marker so the instability is visible in the
@@ -3454,7 +3458,15 @@ async function executeGraphTool(
       }
     }
 
-    const parameterDefinitions = tool.parameters || [];
+    // skiptoken only where registration offers it, so a tool that does not page refuses it
+    const generatedParameters = tool.parameters || [];
+    const parameterDefinitions = isSkiptokenApplicable(
+      tool,
+      generatedParameters.map((p) => p.name),
+      config
+    )
+      ? withSkiptoken(generatedParameters)
+      : generatedParameters;
 
     let path = tool.path;
     const queryParams: Record<string, string> = {};
@@ -3496,36 +3508,34 @@ async function executeGraphTool(
         continue;
       }
 
-      // Handle both "top" and "$top" formats. One helper decides, so the name checked and
-      // the name sent can't disagree ($$top is neither)
-      const isOdataParam = isODataQueryOption(paramName);
-      const fixedParamName = graphQueryParamName(paramName);
-      const normalizedParamName = isOdataParam
-        ? fixedParamName.slice(1)
-        : paramName.replace(/^\$/, '');
       // Convert kebab-case param names to camelCase for path param matching.
       // endpoints.json uses {message-id} but hack.ts extracts :messageId (camelCase) from the path.
       // LLMs may pass "message-id" (kebab) — we normalize so both forms work.
       const camelCaseParamName = paramName.replace(/-([a-z])/g, (_, c: string) => c.toUpperCase());
 
-      // Look up param definition using normalized name (without $) for OData params,
-      // or camelCase equivalent for kebab-case path params
-      const paramDef = parameterDefinitions.find(
-        (p) =>
-          p.name === paramName ||
-          p.name === camelCaseParamName ||
-          (isOdataParam && p.name.replace(/^\$/, '').toLowerCase() === normalizedParamName)
-      );
+      // The tool's name (top), the spec's ($top), or camelCase for kebab-case path params.
+      // Query names also match in any case
+      const paramDef =
+        parameterDefinitions.find(
+          (p) => p.name === paramName || p.wireName === paramName || p.name === camelCaseParamName
+        ) ?? findQueryParameter(parameterDefinitions, paramName);
 
       // execute-tool and passthrough inputs must follow the same contract as
-      // discovery and normal registration.
-      const isQuery = paramDef?.type === 'Query' || isOdataParam;
-      if (isQuery && paramValue != null && paramValue !== '') {
-        const schema = queryParameterSchema(
-          normalizedParamName,
-          paramDef?.schema ?? z.any(),
-          config
-        );
+      // discovery and normal registration. An OData option this tool lacks is refused, not
+      // sent, unless it is a flattened body field (#569). Empty means unset, as for the rest
+      const hasValue = paramValue != null && paramValue !== '';
+      const bodyField =
+        bodyShape && (hasOwn(bodyShape, paramName) || hasOwn(bodyShape, camelCaseParamName));
+      const missingOption =
+        paramDef || bodyField ? undefined : missingQueryOption(SPEC_QUERY_OPTIONS, paramName);
+      // Strict mode reports an empty one with the other unknown params instead
+      if (missingOption && !hasValue && !strictParams) continue;
+      const queryDef = paramDef ?? missingOption;
+      if (queryDef?.type === 'Query' && hasValue) {
+        const schema =
+          queryDef === paramDef
+            ? queryParameterSchema(queryDef.name, queryDef.schema ?? z.any(), config)
+            : undefined;
         if (!schema || !schema.safeParse(paramValue).success) {
           return {
             content: [
@@ -3533,12 +3543,16 @@ async function executeGraphTool(
                 type: 'text',
                 text: JSON.stringify({
                   error: 'invalid_query_parameter',
-                  parameter: fixedParamName,
+                  parameter: queryDef.wireName,
                   message: schema
                     ? 'Value does not match the query contract. Check get-tool-schema.'
                     : 'This endpoint does not support this query parameter.',
                   ...(!schema && config?.queryParams
-                    ? { supported: config.queryParams.map(graphQueryParamName) }
+                    ? {
+                        supported: config.queryParams.map(
+                          (name) => findQueryParameter(parameterDefinitions, name)?.wireName ?? name
+                        ),
+                      }
                     : {}),
                 }),
               },
@@ -3579,7 +3593,7 @@ async function executeGraphTool(
 
           case 'Query':
             if (paramValue !== '' && paramValue != null) {
-              queryParams[fixedParamName] = `${paramValue}`;
+              queryParams[paramDef.wireName] = `${paramValue}`;
             }
             break;
 
@@ -3607,7 +3621,7 @@ async function executeGraphTool(
             break;
 
           case 'Header':
-            headers[fixedParamName] = `${paramValue}`;
+            headers[paramDef.wireName] = `${paramValue}`;
             break;
         }
       } else if (
@@ -3639,13 +3653,6 @@ async function executeGraphTool(
         // Some generated operations omit this Graph-supported header. Expose it only on
         // configured endpoints and forward it through the same request header path.
         headers['If-Match'] = `${paramValue}`;
-      } else if (isOdataParam) {
-        // Fallback: OData param recognised by name but absent from generated client's parameter
-        // list — forward it as a query param rather than silently dropping it.
-        queryParams[fixedParamName] = `${paramValue}`;
-        logger.info(
-          `OData param fallback: forwarded ${fixedParamName} ${describeText(String(paramValue))}`
-        );
       } else if (
         bodyShape &&
         (hasOwn(bodyShape, paramName) || hasOwn(bodyShape, camelCaseParamName)) &&
@@ -3848,13 +3855,9 @@ async function executeGraphTool(
     }
     // The fallback applies whenever the configured default is what goes out, even
     // when the caller echoed it explicitly; a different explicit Accept is honoured as-is.
-    // A caller-set $format wins over Accept at Graph, so a retry would be refused again:
-    // no fallback then either.
     const acceptFallback =
       // Media types compare case-insensitively (RFC 9110 §8.3.1).
-      config?.acceptType &&
-      headers['Accept']?.toLowerCase() === config.acceptType.toLowerCase() &&
-      queryParams['$format'] === undefined
+      config?.acceptType && headers['Accept']?.toLowerCase() === config.acceptType.toLowerCase()
         ? config.acceptFallback
         : undefined;
 

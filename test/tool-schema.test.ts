@@ -3,20 +3,8 @@ import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { GraphClient } from '../src/graph-client.js';
 import { buildToolsRegistry, registerGraphTools } from '../src/graph-tools.js';
-import { graphQueryParamName, queryParameterSchema } from '../src/lib/query-parameter-schema.js';
+import { queryParameterSchema } from '../src/lib/query-parameter-schema.js';
 import { describeToolSchema, toParamJsonSchema } from '../src/lib/tool-schema.js';
-
-describe('graphQueryParamName', () => {
-  it('adds $ to OData options only and leaves other query params as they are', () => {
-    expect(graphQueryParamName('select')).toBe('$select');
-    expect(graphQueryParamName('$Top')).toBe('$top');
-    expect(graphQueryParamName('skiptoken')).toBe('$skiptoken');
-    expect(graphQueryParamName('startDateTime')).toBe('startDateTime');
-    expect(graphQueryParamName('includeIDs')).toBe('includeIDs');
-    expect(graphQueryParamName('$startDateTime')).toBe('$startDateTime');
-    expect(graphQueryParamName('$$top')).toBe('$$top');
-  });
-});
 
 const registry = buildToolsRegistry(false, true);
 

@@ -11,6 +11,7 @@ if (!globalThis.File) (globalThis as any).File = Blob;
 const { api, schemas } = await import('../src/generated/client.js');
 const { api: betaApi } = await import('../src/generated/client-beta.js');
 const { generatedPathFor, UTILITY_TOOLS } = await import('../src/graph-tools.js');
+const { specQueryOptions } = await import('../src/lib/query-parameter-schema.js');
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -544,27 +545,35 @@ describe('endpoints.json validation', () => {
       }
     });
 
-    // The generator adds these to the operation. hack.ts strips $ and _ from param names,
-    // so a name with either would reach Graph renamed, and a queryParams list that leaves
-    // one out hides it. Path params go by camelCase at runtime ({site-id} is siteId).
+    // The generator adds these to the operation, and Graph gets each name as written, so an
+    // OData option needs its $ ($select). The tool exposes it without $ or _, and a
+    // queryParams list that leaves one out hides it. Path params go by camelCase at runtime
+    // ({site-id} is siteId).
     it('declares extraQueryParams the generator adds as plain optional query params', () => {
+      const odataOptions = specQueryOptions([...generated.values()]).map((p) => p.name);
       for (const e of endpoints.filter((x) => x.extraQueryParams)) {
         expect(e.fixedBody, `${e.toolName} extraQueryParams on a fixedBody entry`).toBeUndefined();
         const pathParams = [...e.pathPattern.matchAll(/\{([^}]+)\}/g)].map((m) =>
           m[1].replace(/-/g, '').toLowerCase()
         );
+        const wireNames = (generated.get(e.toolName)?.parameters ?? [])
+          .filter((p) => p.type === 'Query')
+          .map((p) => p.wireName);
         for (const [name, schema] of Object.entries(e.extraQueryParams!)) {
           const label = `${e.toolName} extraQueryParams.${name}`;
-          expect(name, label).toMatch(/^[A-Za-z][A-Za-z0-9]*$/);
-          expect(pathParams, label).not.toContain(name.toLowerCase());
+          expect(name, label).toMatch(/^\$?[A-Za-z][A-Za-z0-9]*$/);
+          // Without its $ Graph would get select=, which it ignores
+          expect(odataOptions, `${label} is an OData option: write it with $`).not.toContain(name);
+          const bare = name.replace(/^\$/, '').toLowerCase();
+          expect(pathParams, label).not.toContain(bare);
           expect(typeof schema.type, `${label} type`).toBe('string');
           expect(typeof schema.description, `${label} description`).toBe('string');
-          expect(queryNames(e.toolName), `${label} not generated`).toContain(name.toLowerCase());
+          expect(wireNames, `${label} not generated`).toContain(name);
           if (e.queryParams) {
             expect(
               e.queryParams.map((p) => p.toLowerCase()),
               label
-            ).toContain(name.toLowerCase());
+            ).toContain(bare);
           }
         }
       }

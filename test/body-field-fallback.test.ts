@@ -19,6 +19,8 @@ vi.mock('../src/generated/client.js', async () => {
     id: z.string().optional(),
     createdDateTime: z.string().optional(),
     subject: z.string().nullish(),
+    // Named like an OData option, which list-mail-messages below declares
+    filter: z.string().nullish(),
     categories: z.array(z.string()).nullish(),
     body: z
       .object({
@@ -37,6 +39,13 @@ vi.mock('../src/generated/client.js', async () => {
   return {
     api: {
       endpoints: [
+        {
+          alias: 'list-mail-messages',
+          method: 'get',
+          path: '/me/messages',
+          description: 'List messages.',
+          parameters: [{ name: 'filter', wireName: '$filter', type: 'Query', schema: z.string() }],
+        },
         {
           alias: 'create-draft-email',
           method: 'post',
@@ -104,6 +113,12 @@ describe('Flattened body field fallback (issue #569)', () => {
     };
     return JSON.parse(options.body);
   }
+
+  it('merges a flattened field named like an OData option instead of refusing it', async () => {
+    const handler = getToolHandler('create-draft-email');
+    await handler({ subject: 'Hello', filter: 'x' });
+    expect(sentBody()).toEqual({ subject: 'Hello', filter: 'x' });
+  });
 
   it('merges flattened message fields and nests the body field (issue #569 repro)', async () => {
     const handler = getToolHandler('create-draft-email');

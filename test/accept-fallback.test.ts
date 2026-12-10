@@ -232,15 +232,16 @@ describe('transcript content wiring', () => {
     expect(calls[0][1].acceptFallback).toBeUndefined();
   });
 
-  it('adds no fallback when the caller forces $format, which Graph applies over Accept', async () => {
+  // Graph's $format takes only text/vtt, the default Accept, so the tool has no format param
+  it('does not send format, which the spec does not declare, and keeps the fallback', async () => {
     const { handlers, calls } = setup();
     await handlers.get('get-meeting-transcript-content')!({
       onlineMeetingId: 'm1',
       callTranscriptId: 't1',
       format: 'text/vtt',
     });
-    expect(calls[0][0]).toContain('$format=');
-    expect(calls[0][1].acceptFallback).toBeUndefined();
+    expect(calls[0][0]).not.toContain('format');
+    expect(calls[0][1].acceptFallback).toEqual(FALLBACK);
   });
 
   it('treats an empty Accept as unset: default and fallback apply', async () => {
