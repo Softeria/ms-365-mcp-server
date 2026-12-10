@@ -225,6 +225,41 @@ describe('per-tool behavior on the real tool surface', () => {
     });
   });
 
+  // Graph's own limits: GET /teams/{id}/channels takes $filter and $select only,
+  // GET /teams/{id}/members $filter, $select and $top. Graph answers others with a 400.
+  it.each([
+    ['list-team-channels', { teamId: 't1', top: 20 }, '$top', ['$filter', '$select']],
+    [
+      'list-team-members',
+      { teamId: 't1', search: 'jane' },
+      '$search',
+      ['$top', '$filter', '$select', '$skiptoken'],
+    ],
+  ])(
+    'refuses %s options Graph does not support, naming the ones it does',
+    async (name, args, parameter, supported) => {
+      const result = await registered(name).handler(args);
+      expect(JSON.parse(result.content[0].text)).toMatchObject({
+        error: 'invalid_query_parameter',
+        parameter,
+        supported,
+      });
+      expect(graphClient.graphRequest).not.toHaveBeenCalled();
+    }
+  );
+
+  it('sends the options list-team-members supports to Graph', async () => {
+    await registered('list-team-members').handler({
+      teamId: 't1',
+      top: 5,
+      select: 'id,displayName',
+    });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    const sent = new URLSearchParams(url.slice(url.indexOf('?') + 1));
+    expect(sent.get('$top')).toBe('5');
+    expect(sent.get('$select')).toBe('id,displayName');
+  });
+
   it('names plain query params without $ in the hint, and accepts them as named', async () => {
     const viewDelta = registered('list-calendar-view-delta').handler;
     const result = await viewDelta({ select: 'id' });

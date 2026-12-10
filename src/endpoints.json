@@ -2189,6 +2189,7 @@
     "toolName": "list-team-channels",
     "presets": ["teams", "teams-write", "work"],
     "workScopes": ["Channel.ReadBasic.All"],
+    "queryParams": ["filter", "select"],
     "appScopes": [
       ["Channel.ReadBasic.All"],
       ["ChannelSettings.Read.All"],
@@ -2375,8 +2376,9 @@
     "presets": ["teams", "work"],
     "workScopes": ["TeamMember.Read.All"],
     "appScopes": ["TeamMember.Read.All"],
+    "queryParams": ["top", "filter", "select", "skiptoken"],
     "nameFilter": true,
-    "llmTip": "Lists members of a team. Each member has displayName, email, roles and userId. Pass name to keep only members whose displayName or email contains that text (case-insensitive); use the returned userId in an @mention."
+    "llmTip": "Lists members of a team. Each member comes back with displayName, email, roles and userId. Pass name to keep only members whose displayName or email contains that text (case-insensitive); use the returned userId in an @mention. Leave userId and email out of select: they belong to aadUserConversationMember, and Graph refuses them in $select here."
   },
   {
     "pathPattern": "/teams/{team-id}/channels/{channel-id}/filesFolder",
