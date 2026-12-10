@@ -4,6 +4,7 @@ import { Zodios } from '../src/generated/hack.js';
 import type { Endpoint, ToolParameter } from '../src/generated/endpoint-types.js';
 import {
   findQueryParameter,
+  missingQueryOption,
   specQueryOptions,
   withSkiptoken,
 } from '../src/lib/query-parameter-schema.js';
@@ -66,6 +67,19 @@ describe('query parameter lookup', () => {
     const withCursor = withSkiptoken(params);
     expect(findQueryParameter(withCursor, 'skiptoken')?.wireName).toBe('$skiptoken');
     expect(withSkiptoken(withCursor)).toBe(withCursor);
+  });
+
+  it('names the option a tool lacks: a spec option, or any other $ name', () => {
+    const options = [query('top', '$top')];
+    expect(missingQueryOption(options, 'TOP')?.wireName).toBe('$top');
+    expect(missingQueryOption(options, '$TOP')).toBe(options[0]);
+    expect(missingQueryOption(options, '$format')).toMatchObject({
+      name: 'format',
+      wireName: '$format',
+      type: 'Query',
+    });
+    expect(missingQueryOption(options, '$$top')?.wireName).toBe('$$top');
+    expect(missingQueryOption(options, 'format')).toBeUndefined();
   });
 
   it('collects each $ option the spec declares once, and nothing else', () => {

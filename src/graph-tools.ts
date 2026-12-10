@@ -71,6 +71,7 @@ import { getDefaultTimezone } from './lib/default-timezone.js';
 import { describePathParam } from './lib/path-params.js';
 import {
   findQueryParameter,
+  missingQueryOption,
   queryParameterSchema,
   specQueryOptions,
   withSkiptoken,
@@ -3526,8 +3527,9 @@ async function executeGraphTool(
       const bodyField =
         bodyShape && (hasOwn(bodyShape, paramName) || hasOwn(bodyShape, camelCaseParamName));
       const missingOption =
-        paramDef || bodyField ? undefined : findQueryParameter(SPEC_QUERY_OPTIONS, paramName);
-      if (missingOption && !hasValue) continue;
+        paramDef || bodyField ? undefined : missingQueryOption(SPEC_QUERY_OPTIONS, paramName);
+      // Strict mode reports an empty one with the other unknown params instead
+      if (missingOption && !hasValue && !strictParams) continue;
       const queryDef = paramDef ?? missingOption;
       if (queryDef?.type === 'Query' && hasValue) {
         const schema =

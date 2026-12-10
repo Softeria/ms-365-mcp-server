@@ -23,7 +23,7 @@ export function withSkiptoken(parameters: ToolParameter[]): ToolParameter[] {
 
 /**
  * The OData options ($top, $select...) the spec declares on any operation, one of each.
- * A tool without one refuses it by name instead of dropping it unseen.
+ * A tool without one refuses it by name instead of dropping it unseen; see missingQueryOption.
  */
 export function specQueryOptions(
   endpoints: Array<{ parameters?: ToolParameter[] }>
@@ -47,6 +47,19 @@ export function findQueryParameter(
     (p) =>
       p.type === 'Query' && (p.name.toLowerCase() === lower || p.wireName.toLowerCase() === lower)
   );
+}
+
+/**
+ * The option a caller asked for that its tool lacks: one of the spec's options, or any
+ * other $ name ($format, $apply), which only Graph would read. Undefined for anything else.
+ */
+export function missingQueryOption(
+  options: ToolParameter[],
+  name: string
+): ToolParameter | undefined {
+  const option = findQueryParameter(options, name);
+  if (option || !name.startsWith('$')) return option;
+  return { name: name.replace(/^\$+/, ''), wireName: name, type: 'Query', schema: z.any() };
 }
 
 /**

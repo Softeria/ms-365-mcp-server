@@ -293,10 +293,38 @@ describe('per-tool behavior on the real tool surface', () => {
     expect([...sent.keys()].sort()).toEqual(['endDateTime', 'startDateTime']);
   });
 
-  it('does not take a double $ for an OData option', async () => {
-    await registered('list-chats').handler({ $$top: 5 });
+  it('refuses a double $ instead of taking it for an OData option', async () => {
+    const result = await registered('list-chats').handler({ $$top: 5 });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'invalid_query_parameter',
+      parameter: '$$top',
+    });
+    expect(graphClient.graphRequest).not.toHaveBeenCalled();
+  });
+
+  // No spec declares $format, so it is refused under the name the caller gave
+  it.each(['$format', '$Format'])('refuses %s, a $ option no spec declares', async (name) => {
+    const result = await registered('get-meeting-transcript-content').handler({
+      onlineMeetingId: 'm',
+      callTranscriptId: 't',
+      [name]: 'text/vtt',
+    });
+    expect(result.isError).toBe(true);
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'invalid_query_parameter',
+      parameter: name,
+    });
+    expect(graphClient.graphRequest).not.toHaveBeenCalled();
+  });
+
+  it('treats an empty $ option no spec declares as unset', async () => {
+    await registered('get-meeting-transcript-content').handler({
+      onlineMeetingId: 'm',
+      callTranscriptId: 't',
+      $format: '',
+    });
     const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
-    expect(url).not.toContain('top');
+    expect(url).not.toContain('format');
   });
 
   it('rejects $select on list-todo-tasks before calling Graph, and still sends $orderby', async () => {

@@ -151,6 +151,35 @@ describe('strict-params mode (issue #861)', () => {
       expect(payload.message).not.toContain('get-shared-calendar-view');
     });
 
+    it('refuses a $ option no spec declares, and reports an empty one as unknown', async () => {
+      const { client, graphRequest } = await connectMcp({
+        orgMode: true,
+        enabledTools: toolFilter,
+        strictParams: true,
+      });
+
+      const refused = await client.callTool({
+        name: 'get-mail-message',
+        arguments: { messageId: 'm1', $format: 'text/vtt' },
+      });
+      expect(refused.isError).toBe(true);
+      expect(parseErrorText(refused)).toMatchObject({
+        error: 'invalid_query_parameter',
+        parameter: '$format',
+      });
+
+      const empty = await client.callTool({
+        name: 'get-mail-message',
+        arguments: { messageId: 'm1', $format: '' },
+      });
+      expect(empty.isError).toBe(true);
+      expect(parseErrorText(empty)).toMatchObject({
+        error: 'unknown_parameter',
+        parameters: ['$format'],
+      });
+      expect(graphRequest).not.toHaveBeenCalled();
+    });
+
     it('rejects multiple unknown parameters together on list-mail-messages before calling Graph', async () => {
       const { client, graphRequest } = await connectMcp({
         orgMode: true,

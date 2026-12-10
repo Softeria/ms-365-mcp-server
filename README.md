@@ -920,7 +920,8 @@ When running as an MCP server, the following options can be used:
 --enable-mcp-apps (experimental) Show the interactive MCP Apps views, a OneDrive/SharePoint file browser
                   and a mail draft review, in hosts that support them (see "MCP Apps" above)
 --strict-params   Reject tool calls containing unrecognized parameters with an MCP tool error instead
-                  of silently dropping them (off by default). Equivalent env var: MS365_MCP_STRICT_PARAMS=true
+                  of silently dropping them (off by default). An OData option the tool lacks ($ names
+                  such as $format) is refused either way. Equivalent env var: MS365_MCP_STRICT_PARAMS=true
 --default-timezone <zone> IANA time zone (e.g. Europe/Zurich) that calendar tools return times in when
                   a call has no timezone parameter (default: UTC). Equivalent env var: MS365_MCP_DEFAULT_TIMEZONE
 --public-url <url> Public base URL for OAuth when behind a reverse proxy (see Open WebUI section and docs/deployment.md)
