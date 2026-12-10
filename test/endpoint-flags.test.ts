@@ -485,6 +485,32 @@ describe('per-tool behavior on the real tool surface', () => {
     );
   }
 
+  it('lists site pages through the sitePage cast', async () => {
+    const siteId = 'contoso.sharepoint.com,1111,2222';
+    await registered('list-sharepoint-site-pages').handler({
+      siteId,
+      filter: "promotionKind eq 'newsPost'",
+      top: 5,
+    });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    expect(url.split('?')[0]).toBe(`/sites/${encodeURIComponent(siteId)}/pages/graph.sitePage`);
+    const query = new URLSearchParams(url.split('?')[1]);
+    expect(query.get('$filter')).toBe("promotionKind eq 'newsPost'");
+    expect(query.get('$top')).toBe('5');
+  });
+
+  it('reads a site page through the sitePage cast', async () => {
+    const siteId = 'contoso.sharepoint.com,1111,2222';
+    await registered('get-sharepoint-site-page').handler({
+      siteId,
+      baseSitePageId: 'p1',
+      expand: 'canvasLayout',
+    });
+    expect(vi.mocked(graphClient.graphRequest).mock.calls[0][0]).toBe(
+      `/sites/${encodeURIComponent(siteId)}/pages/p1/graph.sitePage?$expand=canvasLayout`
+    );
+  });
+
   it('lets exactly the SharePoint list item tools filter on a column with no index', async () => {
     const registry = buildToolsRegistry(false, true);
     const sending: string[] = [];
@@ -573,8 +599,11 @@ describe('per-tool behavior on the real tool surface', () => {
   // Checked against Graph on a document library. The column tools ignore $top, $filter,
   // $orderby and $search and return every column. List items ignore $search. Everything
   // else left out here is a 400, bar $count on content types, whose shared description
-  // is about mail (as on list-rooms).
+  // is about mail (as on list-rooms). Site pages: $skip and $search are a 400, $expand on
+  // the list is left out because canvasLayout would bring every page's content.
   it.each([
+    ['list-sharepoint-site-pages', ['select', 'filter', 'orderby', 'top', 'skiptoken']],
+    ['get-sharepoint-site-page', ['select', 'expand']],
     ['get-drive-list', ['select', 'expand']],
     ['get-drive-item-list-item', ['select', 'expand']],
     ['list-drive-list-columns', ['select', 'expand']],

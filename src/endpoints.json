@@ -2474,6 +2474,26 @@
     "appScopes": [["Sites.Read.All"], ["Sites.Selected"]]
   },
   {
+    "pathPattern": "/sites/{site-id}/pages/graph.sitePage",
+    "method": "get",
+    "toolName": "list-sharepoint-site-pages",
+    "descriptionOverride": "List the modern pages of a SharePoint site (its Site Pages library): the home page, news posts and other pages, with id, name, title, webUrl, pageLayout and promotionKind. Find news posts with $filter=promotionKind eq 'newsPost', or one page with $filter=name eq 'Home.aspx'. Returns no page content: pass a page's id to get-sharepoint-site-page.",
+    "presets": ["work"],
+    "workScopes": ["Sites.Read.All"],
+    "appScopes": ["Sites.Read.All"],
+    "queryParams": ["select", "filter", "orderby", "top", "skiptoken"]
+  },
+  {
+    "pathPattern": "/sites/{site-id}/pages/{baseSitePage-id}/graph.sitePage",
+    "method": "get",
+    "toolName": "get-sharepoint-site-page",
+    "descriptionOverride": "Read a SharePoint site page and its content (an intranet or news page, not OneNote). baseSitePageId is the id from list-sharepoint-site-pages. Add $expand=canvasLayout for the content: horizontal sections, their columns and web parts in reading order, plus an optional verticalSection. A web part with innerHtml holds page text as HTML. One with webPartType and data is a configured web part (news, highlighted content, quick links, a document library and so on): data holds its settings, and for some, such as quick links, the links and text it shows.",
+    "presets": ["work"],
+    "workScopes": ["Sites.Read.All"],
+    "appScopes": ["Sites.Read.All"],
+    "queryParams": ["select", "expand"]
+  },
+  {
     "pathPattern": "/sites/{site-id}/lists",
     "method": "get",
     "toolName": "list-sharepoint-site-lists",

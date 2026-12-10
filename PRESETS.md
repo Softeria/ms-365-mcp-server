@@ -10,7 +10,7 @@ Every preset also includes the account tools (`login`, `logout`, `verify-login`,
 
 | Preset        | Mode                                                             |      Tools |   Scopes | Org mode             | Description                                                                                                                            |
 | ------------- | ---------------------------------------------------------------- | ---------: | -------: | -------------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
-| `all`         | [full](#all-full)<br>[read only](#all-read-only)                 | 379<br>190 | 65<br>38 | -<br>-               | All available tools                                                                                                                    |
+| `all`         | [full](#all-full)<br>[read only](#all-read-only)                 | 381<br>192 | 65<br>38 | -<br>-               | All available tools                                                                                                                    |
 | `calendar`    | [full](#calendar-full)<br>[read only](#calendar-read-only)       |   48<br>23 |   7<br>5 | -<br>-               | Calendar and event management                                                                                                          |
 | `contacts`    | [full](#contacts-full)<br>[read only](#contacts-read-only)       |    15<br>7 |   1<br>1 | -<br>-               | Outlook contacts management                                                                                                            |
 | `excel`       | [full](#excel-full)<br>[read only](#excel-read-only)             |    25<br>9 |   1<br>1 | -<br>-               | Excel spreadsheet operations                                                                                                           |
@@ -25,13 +25,13 @@ Every preset also includes the account tools (`login`, `logout`, `verify-login`,
 | `teams`       | [full](#teams-full)<br>[read only](#teams-read-only)             |   71<br>42 | 31<br>18 | required<br>required | Teams app only: chats, channels, meetings and presence                                                                                 |
 | `teams-write` | [full](#teams-write-full)<br>[read only](#teams-write-read-only) |    11<br>7 |   6<br>3 | required<br>required | Teams send-only: send in chats, send/reply in channels, list chats/teams/channels by name, activity notifications - no message reading |
 | `users`       | [full](#users-full)<br>[read only](#users-read-only)             |   11<br>11 |   4<br>4 | required<br>required | User directory access                                                                                                                  |
-| `work`        | [full](#work-full)<br>[read only](#work-read-only)               | 199<br>120 | 55<br>33 | required<br>required | Organization/work tools (Teams, SharePoint, shared mailboxes, search)                                                                  |
+| `work`        | [full](#work-full)<br>[read only](#work-read-only)               | 201<br>122 | 55<br>33 | required<br>required | Organization/work tools (Teams, SharePoint, shared mailboxes, search)                                                                  |
 
 ## `all` full
 
 All available tools
 
-Tools (379):
+Tools (381):
 
 - `accept-calendar-event`
 - `add-calendar-event-attachment`
@@ -212,6 +212,7 @@ Tools (379):
 - `get-sharepoint-site-list-item`
 - `get-sharepoint-site-list-item-version`
 - `get-sharepoint-site-onenote-page-content`
+- `get-sharepoint-site-page`
 - `get-sharepoint-sites-delta`
 - `get-specific-calendar-event`
 - `get-specific-calendar-view`
@@ -319,6 +320,7 @@ Tools (379):
 - `list-sharepoint-site-onenote-notebooks`
 - `list-sharepoint-site-onenote-section-group-sections`
 - `list-sharepoint-site-onenote-section-pages`
+- `list-sharepoint-site-pages`
 - `list-specific-calendar-events`
 - `list-subscriptions`
 - `list-supported-languages`
@@ -485,7 +487,7 @@ Scopes (65):
 
 All available tools
 
-Tools (190):
+Tools (192):
 
 - `copilot-retrieve`
 - `download-bytes`
@@ -552,6 +554,7 @@ Tools (190):
 - `get-sharepoint-site-list-item`
 - `get-sharepoint-site-list-item-version`
 - `get-sharepoint-site-onenote-page-content`
+- `get-sharepoint-site-page`
 - `get-sharepoint-sites-delta`
 - `get-specific-calendar-event`
 - `get-specific-calendar-view`
@@ -656,6 +659,7 @@ Tools (190):
 - `list-sharepoint-site-onenote-notebooks`
 - `list-sharepoint-site-onenote-section-group-sections`
 - `list-sharepoint-site-onenote-section-pages`
+- `list-sharepoint-site-pages`
 - `list-specific-calendar-events`
 - `list-subscriptions`
 - `list-supported-languages`
@@ -2113,7 +2117,7 @@ Organization/work tools (Teams, SharePoint, shared mailboxes, search)
 
 Requires `--org-mode`.
 
-Tools (199):
+Tools (201):
 
 - `add-group-member`
 - `add-group-owner`
@@ -2199,6 +2203,7 @@ Tools (199):
 - `get-sharepoint-site-list-item`
 - `get-sharepoint-site-list-item-version`
 - `get-sharepoint-site-onenote-page-content`
+- `get-sharepoint-site-page`
 - `get-sharepoint-sites-delta`
 - `get-team`
 - `get-team-channel`
@@ -2265,6 +2270,7 @@ Tools (199):
 - `list-sharepoint-site-onenote-notebooks`
 - `list-sharepoint-site-onenote-section-group-sections`
 - `list-sharepoint-site-onenote-section-pages`
+- `list-sharepoint-site-pages`
 - `list-team-channels`
 - `list-team-members`
 - `list-user-direct-reports`
@@ -2379,7 +2385,7 @@ Organization/work tools (Teams, SharePoint, shared mailboxes, search)
 
 Requires `--org-mode`.
 
-Tools (120):
+Tools (122):
 
 - `copilot-retrieve`
 - `download-bytes`
@@ -2426,6 +2432,7 @@ Tools (120):
 - `get-sharepoint-site-list-item`
 - `get-sharepoint-site-list-item-version`
 - `get-sharepoint-site-onenote-page-content`
+- `get-sharepoint-site-page`
 - `get-sharepoint-sites-delta`
 - `get-team`
 - `get-team-channel`
@@ -2491,6 +2498,7 @@ Tools (120):
 - `list-sharepoint-site-onenote-notebooks`
 - `list-sharepoint-site-onenote-section-group-sections`
 - `list-sharepoint-site-onenote-section-pages`
+- `list-sharepoint-site-pages`
 - `list-team-channels`
 - `list-team-members`
 - `list-user-direct-reports`
