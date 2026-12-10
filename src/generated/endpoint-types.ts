@@ -25,3 +25,11 @@ export type Endpoint = {
 };
 
 export type Endpoints = Endpoint[];
+
+/** A parameter after hack.ts: name is what the tool exposes, wireName what Graph gets */
+export type ToolParameter = Parameter & {
+  /** The spec name, kept for the request: $top, startDateTime */
+  wireName: string;
+};
+
+export type ToolEndpoint = Omit<Endpoint, 'parameters'> & { parameters: ToolParameter[] };

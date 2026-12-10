@@ -243,6 +243,56 @@ describe('per-tool behavior on the real tool surface', () => {
     expect(sent.get('startDateTime')).toBe('2026-01-01T00:00:00Z');
   });
 
+  // Graph gets the spec's name, so an option declared in extraQueryParams keeps its $
+  it.each([
+    ['create-draft-email', { body: { subject: 's' } }],
+    [
+      'get-excel-used-range',
+      { driveId: 'd', driveItemId: 'i', workbookWorksheetId: 'w' } as Record<string, unknown>,
+    ],
+  ])('sends select on %s as $select', async (name, args) => {
+    await registered(name).handler({ ...args, select: 'id' });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    expect(new URLSearchParams(url.slice(url.indexOf('?') + 1)).get('$select')).toBe('id');
+  });
+
+  it('refuses an OData option the spec leaves out of a tool, by its spec name', async () => {
+    const result = await registered('get-mail-message-mime').handler({ messageId: 'm', top: 5 });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'invalid_query_parameter',
+      parameter: '$top',
+    });
+    expect(graphClient.graphRequest).not.toHaveBeenCalled();
+  });
+
+  it('refuses skiptoken on a tool that does not page', async () => {
+    const result = await registered('get-mail-message-mime').handler({
+      messageId: 'm',
+      skiptoken: 'next',
+    });
+    expect(JSON.parse(result.content[0].text)).toMatchObject({
+      error: 'invalid_query_parameter',
+      parameter: '$skiptoken',
+    });
+    expect(graphClient.graphRequest).not.toHaveBeenCalled();
+  });
+
+  it('treats an empty OData option the tool lacks as unset', async () => {
+    await registered('get-mail-message-mime').handler({ messageId: 'm', top: '' });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    expect(url).not.toContain('top');
+  });
+
+  it('matches a plain query param in any case and sends the spec name', async () => {
+    await registered('list-calendar-view-delta').handler({
+      startdatetime: '2026-01-01T00:00:00Z',
+      ENDDATETIME: '2026-01-08T00:00:00Z',
+    });
+    const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];
+    const sent = new URLSearchParams(url.slice(url.indexOf('?') + 1));
+    expect([...sent.keys()].sort()).toEqual(['endDateTime', 'startDateTime']);
+  });
+
   it('does not take a double $ for an OData option', async () => {
     await registered('list-chats').handler({ $$top: 5 });
     const url = vi.mocked(graphClient.graphRequest).mock.calls[0][0];

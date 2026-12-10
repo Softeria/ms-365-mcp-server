@@ -1,35 +1,52 @@
 import { z } from 'zod';
+import type { ToolParameter } from '../generated/endpoint-types.js';
 import {
   getODataParamDescription,
   isQueryParamSupported,
   type QueryParamConfig,
 } from './param-descriptions.js';
 
-// OData system query options. Graph wants them with a $, which hack.ts strips from the
-// generated names because some MCP clients reject $ in parameter names
-const ODATA_QUERY_OPTIONS = new Set([
-  'filter',
-  'select',
-  'expand',
-  'orderby',
-  'skip',
-  'skiptoken',
-  'top',
-  'count',
-  'search',
-  'format',
-]);
+// Our paging cursor. No spec declares it, so its Graph name is ours to keep
+const SKIPTOKEN_PARAMETER: ToolParameter = {
+  name: 'skiptoken',
+  wireName: '$skiptoken',
+  type: 'Query',
+  schema: z.string().optional(),
+};
 
-const bareOption = (name: string) => name.replace(/^\$/, '').toLowerCase();
-
-/** True for an OData option with at most one leading $, in any case. */
-export function isODataQueryOption(name: string): boolean {
-  return ODATA_QUERY_OPTIONS.has(bareOption(name));
+/** A tool's parameters, plus the skiptoken cursor unless the spec has one. */
+export function withSkiptoken(parameters: ToolParameter[]): ToolParameter[] {
+  return parameters.some((p) => p.name === SKIPTOKEN_PARAMETER.name)
+    ? parameters
+    : [...parameters, SKIPTOKEN_PARAMETER];
 }
 
-/** The name Graph expects: $ and lowercase for an OData option, anything else unchanged. */
-export function graphQueryParamName(name: string): string {
-  return isODataQueryOption(name) ? `$${bareOption(name)}` : name;
+/**
+ * The OData options ($top, $select...) the spec declares on any operation, one of each.
+ * A tool without one refuses it by name instead of dropping it unseen.
+ */
+export function specQueryOptions(
+  endpoints: Array<{ parameters?: ToolParameter[] }>
+): ToolParameter[] {
+  const options = new Map<string, ToolParameter>();
+  for (const p of endpoints.flatMap((e) => e.parameters ?? [])) {
+    if (p.type !== 'Query') continue;
+    const key = p.wireName.toLowerCase();
+    if (key.startsWith('$') && !options.has(key)) options.set(key, p);
+  }
+  return [...options.values()];
+}
+
+/** The query parameter a caller or endpoints.json means: the tool's name or Graph's, any case. */
+export function findQueryParameter(
+  parameters: ToolParameter[],
+  name: string
+): ToolParameter | undefined {
+  const lower = name.toLowerCase();
+  return parameters.find(
+    (p) =>
+      p.type === 'Query' && (p.name.toLowerCase() === lower || p.wireName.toLowerCase() === lower)
+  );
 }
 
 /**

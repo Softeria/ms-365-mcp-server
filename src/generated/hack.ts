@@ -1,4 +1,4 @@
-import { Endpoint, Parameter } from './endpoint-types.js';
+import { Endpoint, Parameter, ToolEndpoint, ToolParameter } from './endpoint-types.js';
 import { z } from 'zod';
 import { describePathParam } from '../lib/path-params.js';
 
@@ -13,17 +13,23 @@ function isPathParamStub(param: Parameter): boolean {
 }
 
 export class Zodios {
-  endpoints: Endpoint[];
+  endpoints: ToolEndpoint[];
 
   constructor(baseUrlOrEndpoints: Endpoint[] | string, endpoints?: any, options?: any) {
     if (typeof baseUrlOrEndpoints === 'string') {
       throw new Error('No such hack');
     }
-    this.endpoints = baseUrlOrEndpoints.map((endpoint) => {
-      endpoint.parameters = endpoint.parameters || [];
-      for (const parameter of endpoint.parameters) {
-        parameter.name = parameter.name.replace(/[$_]+/g, '');
-      }
+    this.endpoints = baseUrlOrEndpoints.map((generated) => {
+      // Some MCP clients reject $ in parameter names, so the tool shows the name without
+      // $ or _ and keeps the spec's for the request
+      const endpoint: ToolEndpoint = {
+        ...generated,
+        parameters: (generated.parameters || []).map((parameter) => ({
+          ...parameter,
+          name: parameter.name.replace(/[$_]+/g, ''),
+          wireName: parameter.name,
+        })),
+      };
 
       const pathParamRegex = /:([a-zA-Z0-9]+)/g;
       const pathParams = [];
@@ -39,8 +45,9 @@ export class Zodios {
 
         if (!existing) {
           const description = describePathParam(pathParam, endpoint.path);
-          const newParam: Parameter = {
+          const newParam: ToolParameter = {
             name: pathParam,
+            wireName: pathParam,
             type: 'Path',
             schema: z.string().describe(description),
             description,

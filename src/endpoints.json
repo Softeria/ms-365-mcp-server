@@ -129,7 +129,7 @@
     "toolName": "create-shared-mailbox-draft",
     "presets": ["work"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
@@ -159,7 +159,7 @@
     "descriptionOverride": "Update a message in another user's mailbox or a shared mailbox — for example mark it read or unread (isRead), flag it (flag), change its categories or importance, or edit a draft's subject, body, or recipients. The user-id is the mailbox owner's ID or email address.",
     "presets": ["work"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"]
@@ -197,7 +197,7 @@
     "toolName": "create-shared-mailbox-reply-draft",
     "presets": ["work"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
@@ -218,7 +218,7 @@
     "toolName": "create-shared-mailbox-reply-all-draft",
     "presets": ["work"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
@@ -239,7 +239,7 @@
     "toolName": "create-shared-mailbox-forward-draft",
     "presets": ["work"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
@@ -345,7 +345,7 @@
     "descriptionOverride": "Create a draft Outlook email message in the signed-in user's Drafts folder. Set subject, body, toRecipients, ccRecipients, and importance. The draft is saved, not sent — use send-mail to send a message directly, or send the draft afterwards.",
     "presets": ["mail", "outlook", "personal"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "scopes": ["Mail.ReadWrite"],
     "mcpApp": {
@@ -389,7 +389,7 @@
     "descriptionOverride": "Update an existing Outlook email message by its message ID — for example mark it read or unread (isRead), flag it (flag), change its categories, importance, or edit a draft's subject, body, or recipients.",
     "presets": ["mail", "outlook", "personal"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "scopes": ["Mail.ReadWrite"]
   },
@@ -455,7 +455,7 @@
     "toolName": "create-forward-draft",
     "presets": ["mail", "outlook", "personal"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
@@ -475,7 +475,7 @@
     "toolName": "create-reply-draft",
     "presets": ["mail", "outlook", "personal"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
@@ -495,7 +495,7 @@
     "toolName": "create-reply-all-draft",
     "presets": ["mail", "outlook", "personal"],
     "extraQueryParams": {
-      "select": { "type": "string", "description": "Comma-separated fields to return." }
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
     "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
@@ -1146,6 +1146,9 @@
     "method": "get",
     "toolName": "get-excel-range",
     "presets": ["excel", "personal"],
+    "extraQueryParams": {
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
+    },
     "isExcelOp": true,
     "scopes": ["Files.Read"],
     "skipEncoding": ["address"]
@@ -1259,6 +1262,9 @@
     "method": "get",
     "toolName": "get-excel-used-range",
     "presets": ["excel", "personal"],
+    "extraQueryParams": {
+      "$select": { "type": "string", "description": "Comma-separated fields to return." }
+    },
     "isExcelOp": true,
     "scopes": ["Files.ReadWrite"],
     "llmTip": "Get the smallest range that encompasses any cells with values or formatting on the worksheet. Returns address, values, formulas, numberFormat, rowCount, columnCount. Use this to discover the populated bounds of a sheet before reading or appending — avoids guessing how far data extends. Optional $select to trim the response."
@@ -2715,6 +2721,10 @@
     "method": "get",
     "toolName": "get-sharepoint-site-by-path",
     "presets": ["work"],
+    "extraQueryParams": {
+      "$select": { "type": "string", "description": "Comma-separated fields to return." },
+      "$expand": { "type": "string", "description": "Comma-separated relationships to expand." }
+    },
     "workScopes": [["Sites.Read.All"], ["Sites.Selected"]],
     "appScopes": [["Sites.Read.All"], ["Sites.Selected"]],
     "skipEncoding": ["path"],

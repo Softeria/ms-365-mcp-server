@@ -79,14 +79,14 @@ function makeEndpoint(overrides: Partial<any> = {}) {
     description: 'Test tool',
     requestFormat: 'json' as const,
     parameters: [
-      { name: 'filter', type: 'Query', schema: z.string().optional() },
-      { name: 'search', type: 'Query', schema: z.string().optional() },
-      { name: 'select', type: 'Query', schema: z.string().optional() },
-      { name: 'orderby', type: 'Query', schema: z.string().optional() },
-      { name: 'expand', type: 'Query', schema: z.string().optional() },
-      { name: 'count', type: 'Query', schema: z.boolean().optional() },
-      { name: 'top', type: 'Query', schema: z.number().optional() },
-      { name: 'skip', type: 'Query', schema: z.number().optional() },
+      { name: 'filter', wireName: '$filter', type: 'Query', schema: z.string().optional() },
+      { name: 'search', wireName: '$search', type: 'Query', schema: z.string().optional() },
+      { name: 'select', wireName: '$select', type: 'Query', schema: z.string().optional() },
+      { name: 'orderby', wireName: '$orderby', type: 'Query', schema: z.string().optional() },
+      { name: 'expand', wireName: '$expand', type: 'Query', schema: z.string().optional() },
+      { name: 'count', wireName: '$count', type: 'Query', schema: z.boolean().optional() },
+      { name: 'top', wireName: '$top', type: 'Query', schema: z.number().optional() },
+      { name: 'skip', wireName: '$skip', type: 'Query', schema: z.number().optional() },
     ],
     response: z.any(),
     ...overrides,
@@ -1479,8 +1479,8 @@ describe('graph-tools', () => {
         alias: 'get-thing',
         path: '/me/thing',
         parameters: [
-          { name: 'select', type: 'Query', schema: z.string().optional() },
-          { name: 'expand', type: 'Query', schema: z.string().optional() },
+          { name: 'select', wireName: '$select', type: 'Query', schema: z.string().optional() },
+          { name: 'expand', wireName: '$expand', type: 'Query', schema: z.string().optional() },
         ],
       });
 
@@ -1706,9 +1706,9 @@ describe('graph-tools', () => {
         alias: 'items-delta',
         path: '/sites/:siteId/lists/:listId/items/delta()',
         parameters: [
-          { name: 'select', type: 'Query', schema: z.string().optional() },
-          { name: 'expand', type: 'Query', schema: z.string().optional() },
-          { name: 'top', type: 'Query', schema: z.number().optional() },
+          { name: 'select', wireName: '$select', type: 'Query', schema: z.string().optional() },
+          { name: 'expand', wireName: '$expand', type: 'Query', schema: z.string().optional() },
+          { name: 'top', wireName: '$top', type: 'Query', schema: z.number().optional() },
         ],
       });
 
@@ -2630,7 +2630,7 @@ describe('graph-tools', () => {
         path: '/me/messages/:messageId',
         parameters: [
           { name: 'messageId', type: 'Path', schema: z.string() },
-          { name: 'select', type: 'Query', schema: z.string().optional() },
+          { name: 'select', wireName: '$select', type: 'Query', schema: z.string().optional() },
         ],
       });
       const config = makeConfig({
