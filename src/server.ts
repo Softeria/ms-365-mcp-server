@@ -50,6 +50,7 @@ import {
   credentialCheckMessage,
   type ClientCredentialCheck,
 } from './lib/microsoft-auth.js';
+import { isStructuredOutputEnabled } from './lib/output-schema.js';
 import { isAllowedRedirectUri, parseAllowlist } from './lib/redirect-uri-validation.js';
 import {
   type AuthorizeClientCheck,
@@ -527,6 +528,12 @@ class MicrosoftGraphServer {
     if (this.options.enableMcpApps && this.options.toon) {
       logger.warn(
         '--enable-mcp-apps has no effect with --toon: the MCP Apps views read JSON tool results.'
+      );
+    }
+
+    if (isStructuredOutputEnabled() && this.options.toon) {
+      logger.warn(
+        '--structured-output has no effect with --toon: structuredContent is the JSON body parsed back.'
       );
     }
 

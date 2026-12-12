@@ -341,6 +341,11 @@ class GraphClient {
     this.orgMode = Boolean(options.orgMode);
   }
 
+  /** False under --toon, where a result's text block cannot be parsed back as JSON. */
+  get outputsJson(): boolean {
+    return this.outputFormat === 'json';
+  }
+
   async makeRequest(endpoint: string, options: GraphRequestOptions = {}): Promise<unknown> {
     return (await this.makeRequestWithMetadata(endpoint, options)).data;
   }

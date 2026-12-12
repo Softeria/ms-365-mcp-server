@@ -155,6 +155,10 @@ program
     'File download tools (get-mail-message-mime, get-shared-mailbox-message-mime, get-mail-attachment-content, get-shared-mailbox-attachment-content) answer an MCP EmbeddedResource with the file instead of base64 JSON in a text block. Off by default.'
   )
   .option(
+    '--structured-output',
+    "(experimental) Read-only Graph tools declare the operation's response schema as their MCP outputSchema and answer the body as structuredContent next to the text block, for clients that only call schema-typed tools. The result carries the body twice. No effect with --toon. Off by default. Equivalent env var: MS365_MCP_STRUCTURED_OUTPUT=true."
+  )
+  .option(
     '--allow-unauthenticated-discovery',
     'In HTTP mode, allow MCP discovery requests (server/discover, initialize, tools/list, prompts/list, resources/list, ping) without a bearer token, so a gateway can enumerate the tool catalog before any user has authenticated. Non-discovery requests (e.g. tools/call) still require a token. Off by default.'
   )
@@ -233,6 +237,7 @@ export interface CommandOptions {
   trustProxyAuth?: boolean;
   httpLocalFileTools?: boolean;
   blobOutput?: boolean;
+  structuredOutput?: boolean;
   allowUnauthenticatedDiscovery?: boolean;
   enableMcpApps?: boolean;
   strictParams?: boolean;
@@ -262,6 +267,10 @@ export function parseArgs(): CommandOptions {
   // Same for blob output, which graph-client.ts reads per download
   if (options.blobOutput) {
     process.env.MS365_MCP_BLOB_OUTPUT = 'true';
+  }
+  // Same for structured output, which lib/output-schema.ts reads per registration
+  if (options.structuredOutput) {
+    process.env.MS365_MCP_STRUCTURED_OUTPUT = 'true';
   }
   // Markup in a marker is allowed (e.g. a coloured <span>), but refuse to start
   // with one that renders as empty text - html sends would look unsigned.
