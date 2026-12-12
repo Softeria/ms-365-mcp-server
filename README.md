@@ -14,7 +14,6 @@ This server supports multiple Microsoft cloud environments:
 | Cloud                | Description                          | Auth Endpoint             | Graph API Endpoint              |
 | -------------------- | ------------------------------------ | ------------------------- | ------------------------------- |
 | **Global** (default) | International Microsoft 365          | login.microsoftonline.com | graph.microsoft.com             |
-| **China** (21Vianet) | Microsoft 365 operated by 21Vianet   | login.chinacloudapi.cn    | microsoftgraph.chinacloudapi.cn |
 | **GCC High**         | Microsoft 365 US Government GCC High | login.microsoftonline.us  | graph.microsoft.us              |
 
 GCC High has no pre-registered client: register an app in your government tenant and set `MS365_MCP_CLIENT_ID` (and `MS365_MCP_TENANT_ID`), then use `--cloud gcc-high`.
