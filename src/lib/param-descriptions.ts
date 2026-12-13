@@ -202,11 +202,13 @@ export function getFetchAllPagesParamDescription(
     .map((option) => `$${option}`)
     .join('/');
   const advice = isQueryParamSupported(config, 'top')
-    ? `Prefer a small $top first, then paginate${narrowing ? ` or narrow with ${narrowing}` : ''}.`
-    : narrowing && `Narrow with ${narrowing} first.`;
+    ? `For previews, use a small $top${narrowing ? ` or narrow with ${narrowing}` : ''}.`
+    : narrowing && `For previews, narrow with ${narrowing}.`;
   return [
     `Follow @odata.nextLink and merge up to ${maxPages} pages into one response.`,
-    'Can return enormous payloads—only when the user explicitly needs a full export.',
+    'Enable when the task needs the whole collection, such as counts or aggregations.',
+    'Page or item limits may still leave more results.',
+    'If _meta.result_has_more is true or an @odata.nextLink remains, the result is partial.',
     advice,
   ]
     .filter(Boolean)

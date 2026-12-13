@@ -38,6 +38,32 @@ describe('hybrid discovery', () => {
       'execute-tool',
     ]);
   });
+  it('advertises how to check completeness before reporting collection totals', async () => {
+    const toolName = 'list-sharepoint-site-list-items';
+    const { client } = await connect({ orgMode: true, enabledTools: `^${toolName}$` });
+    const { tools } = await client.listTools();
+    const execute = tools.find((tool) => tool.name === 'execute-tool');
+    expect(execute?.description).toContain('fetchAllPages: true');
+    expect(execute?.description).toContain('_meta.result_has_more');
+    expect(execute?.description).toContain('@odata.nextLink');
+
+    const { content } = await client.callTool({
+      name: 'get-tool-schema',
+      arguments: { tool_name: toolName },
+    });
+    expect(content).toEqual([
+      { type: 'text', text: expect.stringContaining('counts or aggregations') },
+    ]);
+    const schema = JSON.parse((content as Array<{ text: string }>)[0].text);
+    expect(schema.parameters).toContainEqual(
+      expect.objectContaining({
+        name: 'fetchAllPages',
+        required: false,
+        description: expect.stringContaining('_meta.result_has_more'),
+      })
+    );
+  });
+
   it('exposes only selected tools alongside complete discovery', async () => {
     const { client } = await connect({
       orgMode: true,

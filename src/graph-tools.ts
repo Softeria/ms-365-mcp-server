@@ -5356,7 +5356,11 @@ export function registerDiscoveryTools(
     'execute-tool',
     {
       description:
-        'Execute a Microsoft Graph API tool by name. Workflow: search-tools → get-tool-schema → execute-tool. Call get-tool-schema first for any tool you have not seen before — passing the wrong shape to parameters will fail validation or return a Graph 400. For list endpoints, prefer modest $top plus $select.',
+        'Execute a Microsoft Graph API tool by name. Workflow: search-tools → get-tool-schema → execute-tool. ' +
+        'Call get-tool-schema first for unfamiliar tools and follow its parameter schema. ' +
+        'For previews, use modest $top and $select where supported. For counts or aggregations over a whole collection, ' +
+        'pass fetchAllPages: true in parameters if the schema exposes it. If _meta.result_has_more is true or an ' +
+        '@odata.nextLink remains, continue where supported or report the result as partial.',
       inputSchema: withServedInputSchema(
         z.object({
           tool_name: z

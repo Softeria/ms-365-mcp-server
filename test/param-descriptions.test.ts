@@ -40,18 +40,21 @@ describe('query param descriptions follow the endpoint queryParams', () => {
 
   it('words the fetchAllPages advice from what the endpoint takes', () => {
     const head =
-      'Follow @odata.nextLink and merge up to 7 pages into one response. Can return enormous payloads—only when the user explicitly needs a full export.';
+      'Follow @odata.nextLink and merge up to 7 pages into one response. ' +
+      'Enable when the task needs the whole collection, such as counts or aggregations. ' +
+      'Page or item limits may still leave more results. ' +
+      'If _meta.result_has_more is true or an @odata.nextLink remains, the result is partial.';
     expect(getFetchAllPagesParamDescription(7)).toBe(
-      `${head} Prefer a small $top first, then paginate or narrow with $filter/$search.`
+      `${head} For previews, use a small $top or narrow with $filter/$search.`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['top', 'filter'] })).toBe(
-      `${head} Prefer a small $top first, then paginate or narrow with $filter.`
+      `${head} For previews, use a small $top or narrow with $filter.`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['top', 'skiptoken'] })).toBe(
-      `${head} Prefer a small $top first, then paginate.`
+      `${head} For previews, use a small $top.`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['filter'] })).toBe(
-      `${head} Narrow with $filter first.`
+      `${head} For previews, narrow with $filter.`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: [] })).toBe(head);
   });
