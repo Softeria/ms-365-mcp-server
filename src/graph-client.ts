@@ -224,17 +224,14 @@ function extractPayloadMetadata(data: unknown): Partial<GraphResponseMetadata> {
   };
 }
 
-// The OData annotations taken out of a response. The paging links and the count stay,
-// and so does a nested collection's own nextLink; a property's own context goes, like the
-// fields@odata.context on every list item read with $expand=fields (#893).
+const KEPT_ODATA_ANNOTATIONS = new Set(['nextLink', 'deltaLink', 'count']);
+
+// The OData annotations taken out of a response: all but the paging links and the count,
+// at any level. A nested collection keeps its own nextLink, and each list item read with
+// $expand=fields loses its fields@odata.context (#893).
 function isStrippedODataKey(key: string): boolean {
-  return (
-    (key.startsWith('@odata.') &&
-      key !== '@odata.nextLink' &&
-      key !== '@odata.deltaLink' &&
-      key !== '@odata.count') ||
-    key.endsWith('@odata.context')
-  );
+  const at = key.lastIndexOf('@odata.');
+  return at !== -1 && !KEPT_ODATA_ANNOTATIONS.has(key.slice(at + '@odata.'.length));
 }
 
 function extractBatchMetadata(data: unknown): Partial<GraphResponseMetadata> {

@@ -90,17 +90,20 @@ describe('OData nextLink preservation', () => {
   });
 
   // Each SharePoint list item read with $expand=fields carries its own metadata URL (#893)
-  it("strips a property's own @odata.context but keeps a nested collection's nextLink", async () => {
+  it("strips a property's own annotations but keeps a nested collection's nextLink and count", async () => {
     const mockFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
       new Response(
         JSON.stringify({
           value: [
             {
               id: '1',
+              '@microsoft.graph.downloadUrl': 'https://example.sharepoint.com/download',
               'fields@odata.context':
                 "https://graph.microsoft.com/v1.0/$metadata#drives('x')/list/items('1')/fields/$entity",
+              'fields@odata.type': '#microsoft.graph.fieldValueSet',
               fields: { FileLeafRef: 'a.txt' },
               'children@odata.nextLink': 'https://graph.microsoft.com/v1.0/next',
+              'children@odata.count': 3,
             },
           ],
         }),
@@ -112,8 +115,10 @@ describe('OData nextLink preservation', () => {
 
     expect(JSON.parse(result.content[0].text).value[0]).toEqual({
       id: '1',
+      '@microsoft.graph.downloadUrl': 'https://example.sharepoint.com/download',
       fields: { FileLeafRef: 'a.txt' },
       'children@odata.nextLink': 'https://graph.microsoft.com/v1.0/next',
+      'children@odata.count': 3,
     });
 
     mockFetch.mockRestore();
