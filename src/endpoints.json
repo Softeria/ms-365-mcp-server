@@ -2143,7 +2143,7 @@
     "workScopes": ["TeamworkCustomEmoji.Read"],
     "appScopes": ["TeamworkCustomEmoji.Read.All"],
     "queryParams": ["top", "filter", "select", "skiptoken"],
-    "llmTip": "Lists the organization's custom Teams emojis, including displayName, createdBy and createdDateTime. Graph can return contentBytes: null by default; request select='displayName,contentBytes' (or a string array) to retrieve base64 PNG/GIF images. Supports $top, $filter and $select. Image bytes can make responses large: use a small $top when selecting contentBytes; use fetchAllPages only for an explicitly requested export. displayName is the unique key, not an id. Work/school accounts only. Microsoft Graph beta API: subject to change."
+    "llmTip": "Lists the organization's custom Teams emojis, including displayName, createdBy and createdDateTime. Graph can return contentBytes: null by default; request select='displayName,contentBytes' (or a string array) to retrieve base64 PNG/GIF images. Supports $top, $filter and $select. Image bytes can make responses large: when selecting contentBytes, use a small $top, and fetchAllPages only for an explicitly requested export. displayName is the unique key, not an id. Work/school accounts only. Microsoft Graph beta API: subject to change."
   },
   {
     "pathPattern": "/teamwork/messaging/customEmojis",
@@ -2520,7 +2520,7 @@
     "appScopes": [["Sites.Read.All"], ["Sites.Selected"]],
     "queryParams": ["select", "expand", "filter", "orderby", "top", "skiptoken"],
     "honorNonIndexedQueries": true,
-    "llmTip": "Add $expand=fields to include actual column values. Without it, only metadata is returned. Filter on a column as fields/Status eq 'Approved'."
+    "llmTip": "Column values sit under fields: add $expand=fields, or for only some columns $select=id with $expand=fields($select=Status,Owner). A person column named there comes back as a name; bare $expand=fields gives only OwnerLookupId. Column names in the top-level $select are a 400. Filter as fields/Status eq 'Approved'."
   },
   {
     "pathPattern": "/sites/{site-id}/lists/{list-id}/items/{listItem-id}",
@@ -2726,7 +2726,7 @@
     "appScopes": [["Sites.Read.All"], ["Sites.Selected"]],
     "queryParams": ["select", "expand", "filter", "orderby", "top", "skiptoken"],
     "honorNonIndexedQueries": true,
-    "descriptionOverride": "List the files and folders of a document library as SharePoint list items. Add $expand=fields for the column values; filter on a column as fields/Status eq 'Approved'."
+    "descriptionOverride": "List the files and folders of a document library as SharePoint list items. Add $expand=fields for the column values, or $select=id with $expand=fields($select=Col1,Col2) for only some, where a person column comes back as a name; column names in the top-level $select are a 400. Filter on a column as fields/Status eq 'Approved'."
   },
   {
     "pathPattern": "/drives/{drive-id}/items/{driveItem-id}/listItem",

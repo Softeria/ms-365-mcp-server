@@ -1,3 +1,5 @@
+import { paginationAllowed } from './lib/param-descriptions.js';
+
 /** Shared context for MCP `initialize.instructions` (hosts that forward it to the model). */
 export type McpInstructionsContext = {
   orgMode: boolean;
@@ -12,7 +14,7 @@ export type McpInstructionsContext = {
 function buildGeneralMcpInstructions(opts: McpInstructionsContext): string {
   const parts = [
     'Microsoft 365 MCP exposes Microsoft Graph through MCP tools. Use each tool name, description, and parameter schema as the source of truth.',
-    'Microsoft Graph OData: do not combine $filter with $search on the same request. For lists, prefer modest $top (or top) and $select; avoid very large pages unless the user needs them.',
+    `Microsoft Graph OData: do not combine $filter with $search on the same request. For lists, prefer modest $top (or top) and $select${paginationAllowed() ? '; when the answer needs every item, use fetchAllPages, still with $select/$filter, instead of a very large page' : ', and avoid very large pages unless the user needs them'}. A response with @odata.nextLink is not the whole collection.`,
     'Mail and message $search uses KQL; the $search query parameter value must be double-quoted per Graph (see search-query-parameter in Microsoft Graph docs).',
     'When you need an organizational user or recipient address, resolve it with list-users (or another directory tool); do not invent SMTP addresses.',
     'Directory $search on collections such as /users or /groups requires ConsistencyLevel: eventual when the tool exposes that header.',

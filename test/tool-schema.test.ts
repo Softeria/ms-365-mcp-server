@@ -338,6 +338,21 @@ describe('describeToolSchema parity with registerGraphTools (discovery-mode drif
     expect(discovery?.description).toBe(expected);
   });
 
+  // The text names only the options a tool takes, so tools with a narrow queryParams
+  // and single-item GETs word it differently
+  it('matches fetchAllPages description exactly on every tool that has it', () => {
+    let compared = 0;
+    for (const [name, entry] of registry) {
+      const expected = registeredDescription(name, 'fetchAllPages');
+      const discovery = describeToolSchema(entry.tool, entry.config).parameters.find(
+        (p) => p.name === 'fetchAllPages'
+      );
+      expect(discovery?.description, name).toBe(expected);
+      if (expected) compared++;
+    }
+    expect(compared).toBeGreaterThan(100);
+  });
+
   it('matches fetchAllPages description exactly for a GET list endpoint', () => {
     const entry = registry.get('list-mail-messages');
     if (!entry) throw new Error('registry missing list-mail-messages');

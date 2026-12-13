@@ -193,7 +193,11 @@ export function describeToolSchema(
       name: 'fetchAllPages',
       in: 'Query',
       required: false,
-      description: getFetchAllPagesParamDescription(getMaxPages(), config),
+      description: getFetchAllPagesParamDescription(
+        getMaxPages(),
+        config,
+        (tool.parameters ?? []).map((p) => p.name)
+      ),
       schema: { type: 'boolean' },
     });
   }

@@ -31,6 +31,11 @@ export function isQueryParamSupported(
   return config?.queryParams?.some((name) => name.toLowerCase() === bareName) ?? true;
 }
 
+/** A parameter name in the form isQueryParamSupported takes: no leading $, lowercase. */
+function bareQueryName(name: string): string {
+  return name.replace(/^\$/, '').toLowerCase();
+}
+
 /**
  * Whether `fetchAllPages` is permitted. Defaults to true; set MS365_MCP_ALLOW_PAGINATION
  * to 0/false/no to disable multi-page following entirely (returns the first page only).
@@ -112,8 +117,16 @@ const TOP_SENTENCES: readonly Sentence[] = [
   'Page size (Graph $top).',
   'Start small (e.g. 5–15) so responses fit the model context; raise only if needed.',
   ['Use $select to return fewer fields per item.', 'select'],
-  'For more rows, use @odata.nextLink from the response instead of a very large $top.',
 ];
+
+// fetchAllPages sends every request with the caller's $top, so a small one means many
+// requests and reaches the page cap sooner (#893).
+function getTopParamDescription(config?: QueryParamConfig): string {
+  const moreRows = paginationAllowed()
+    ? "For every row, use fetchAllPages; $top is then each page's size, not a limit, so raise it to need fewer requests."
+    : 'For more rows, use @odata.nextLink from the response instead of a very large $top.';
+  return `${describeWith(TOP_SENTENCES, config)} ${moreRows}`;
+}
 
 const SKIP_SENTENCES: readonly Sentence[] = [
   'Items to skip for pagination.',
@@ -139,7 +152,7 @@ export function isSkiptokenApplicable(
   if (tool.method.toUpperCase() !== 'GET') return false;
   if (config?.queryParams) return isQueryParamSupported(config, 'skiptoken');
   for (const name of paramNames) {
-    if (COLLECTION_QUERY_PARAMS.has(name.replace(/^\$/, '').toLowerCase())) return true;
+    if (COLLECTION_QUERY_PARAMS.has(bareQueryName(name))) return true;
   }
   return false;
 }
@@ -193,24 +206,23 @@ export function getAccountParamDescription(accountNames: string[]): string {
   );
 }
 
+// The text sits on every GET tool, single items included, and a missing queryParams
+// reads as "takes everything", so an option is only named when the tool's own
+// parameters ($select and select alike) have it too.
 export function getFetchAllPagesParamDescription(
   maxPages: number,
-  config?: QueryParamConfig
+  config?: QueryParamConfig,
+  paramNames?: Iterable<string>
 ): string {
-  const narrowing = ['filter', 'search']
-    .filter((option) => isQueryParamSupported(config, option))
+  const names = paramNames && new Set([...paramNames].map(bareQueryName));
+  const narrowing = ['select', 'filter']
+    .filter((option) => isQueryParamSupported(config, option) && (names?.has(option) ?? true))
     .map((option) => `$${option}`)
     .join('/');
-  const advice = isQueryParamSupported(config, 'top')
-    ? `Prefer a small $top first, then paginate${narrowing ? ` or narrow with ${narrowing}` : ''}.`
-    : narrowing && `Narrow with ${narrowing} first.`;
-  return [
-    `Follow @odata.nextLink and merge up to ${maxPages} pages into one response.`,
-    'Can return enormous payloads—only when the user explicitly needs a full export.',
-    advice,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  return (
+    `Follow @odata.nextLink and merge up to ${maxPages} pages into one response. ` +
+    `Use when the answer needs every item (totals, grouping)${narrowing ? `, always with ${narrowing}` : ''}: the merge can be large.`
+  );
 }
 
 /** The shared description text for a bare OData param name, worded for this endpoint. */
@@ -232,7 +244,7 @@ export function getODataParamDescription(
     case 'orderby':
       return ORDERBY_PARAM_DESCRIPTION;
     case 'top':
-      return describeWith(TOP_SENTENCES, config);
+      return getTopParamDescription(config);
     case 'skip':
       return describeWith(SKIP_SENTENCES, config);
     case 'count':

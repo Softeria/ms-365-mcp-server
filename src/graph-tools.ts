@@ -3372,6 +3372,42 @@ function unalteredTargetError(target: string) {
   };
 }
 
+// The on/off controls the parameter loop below skips, for the tools registration gives
+// them to. Registration types them as booleans, but execute-tool hands its parameters over
+// unchecked, and a string "true" reads as off: fetchAllPages would return one page as if
+// it were the whole list (#893). One the tool lacks is left to the loop, as before.
+function nonBooleanControlError(
+  tool: (typeof api.endpoints)[0],
+  config: EndpointConfig | undefined,
+  params: Record<string, unknown>
+) {
+  const controls = [
+    'includeHeaders',
+    'excludeResponse',
+    ...(isFetchAllPagesApplicable(tool) ? ['fetchAllPages'] : []),
+    ...(isDestructiveOperation(tool.method, config) ? ['confirm'] : []),
+    ...(config?.supportsExpandExtendedProperties ? ['expandExtendedProperties'] : []),
+  ];
+  // Empty means unset, as for the rest of the parameters
+  const name = controls.find(
+    (key) => params[key] != null && params[key] !== '' && typeof params[key] !== 'boolean'
+  );
+  if (!name) return undefined;
+  return {
+    content: [
+      {
+        type: 'text' as const,
+        text: JSON.stringify({
+          error: 'invalid_query_parameter',
+          parameter: name,
+          message: 'Must be true or false (a boolean).',
+        }),
+      },
+    ],
+    isError: true,
+  };
+}
+
 async function executeGraphTool(
   tool: (typeof api.endpoints)[0],
   config: EndpointConfig | undefined,
@@ -3383,6 +3419,9 @@ async function executeGraphTool(
   availableTools?: GraphToolRegistry
 ): Promise<CallToolResult> {
   logger.info(`Tool ${tool.alias} called with params: ${describeParamsForLog(params)}`);
+
+  const nonBoolean = nonBooleanControlError(tool, config, params);
+  if (nonBoolean) return nonBoolean;
 
   if (
     isConfirmGateEnabled() &&
@@ -4513,7 +4552,13 @@ function registerGraphToolWithMcp(
     paramSchema['fetchAllPages'] = z
       .boolean()
       .optional()
-      .describe(getFetchAllPagesParamDescription(maxPages, endpointConfig));
+      .describe(
+        getFetchAllPagesParamDescription(
+          maxPages,
+          endpointConfig,
+          (tool.parameters ?? []).map((p) => p.name)
+        )
+      );
   }
 
   if (endpointConfig?.nameFilter) {
@@ -5356,7 +5401,11 @@ export function registerDiscoveryTools(
     'execute-tool',
     {
       description:
-        'Execute a Microsoft Graph API tool by name. Workflow: search-tools → get-tool-schema → execute-tool. Call get-tool-schema first for any tool you have not seen before — passing the wrong shape to parameters will fail validation or return a Graph 400. For list endpoints, prefer modest $top plus $select.',
+        'Execute a Microsoft Graph API tool by name. Workflow: search-tools → get-tool-schema → execute-tool. Call get-tool-schema first for any tool you have not seen before — passing the wrong shape to parameters will fail validation or return a Graph 400. ' +
+        (paginationAllowed()
+          ? 'For list endpoints, prefer modest $top plus $select; when the answer needs every item, pass fetchAllPages: true, still with $select/$filter.'
+          : 'For list endpoints, prefer modest $top plus $select.') +
+        ' A response with @odata.nextLink is not the whole collection.',
       inputSchema: withServedInputSchema(
         z.object({
           tool_name: z

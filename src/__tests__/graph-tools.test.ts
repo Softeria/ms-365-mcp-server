@@ -4173,6 +4173,75 @@ describe('graph-tools', () => {
       const payload = JSON.parse(result.content[0].text);
       expect(payload.error).toMatch(/not found/i);
     });
+
+    // Normal registration types fetchAllPages as a boolean, but execute-tool takes any
+    // value, and a string "true" used to read as off: one page came back as the list (#893)
+    it('execute-tool refuses a string fetchAllPages instead of reading one page', async () => {
+      mockEndpoints.push(makeEndpoint());
+      mockEndpointsJson = [makeConfig()];
+      const graphClient = createMockGraphClient([
+        {
+          content: [
+            {
+              type: 'text',
+              text: JSON.stringify({
+                value: [{ id: '1' }],
+                '@odata.nextLink': 'https://graph.microsoft.com/v1.0/me/messages?$skip=1',
+              }),
+            },
+          ],
+        },
+        { content: [{ type: 'text', text: JSON.stringify({ value: [{ id: '2' }] }) }] },
+      ]);
+      const server = createMockServer();
+      const { registerDiscoveryTools } = await loadModule();
+      registerDiscoveryTools(server as any, graphClient as any);
+      const execute = server.tools.get('execute-tool')!.handler;
+
+      const refused = await execute({
+        tool_name: 'test-tool',
+        parameters: { fetchAllPages: 'true' },
+      });
+      expect(refused.isError).toBe(true);
+      expect(JSON.parse(refused.content[0].text)).toMatchObject({
+        error: 'invalid_query_parameter',
+        parameter: 'fetchAllPages',
+      });
+      expect(graphClient.graphRequest).not.toHaveBeenCalled();
+
+      const merged = await execute({ tool_name: 'test-tool', parameters: { fetchAllPages: true } });
+      expect(JSON.parse(merged.content[0].text).value).toEqual([{ id: '1' }, { id: '2' }]);
+    });
+
+    // confirm belongs to destructive tools and expandExtendedProperties to calendar ones, so
+    // on this GET they stay with the parameter loop, which has always skipped them
+    it('execute-tool checks only the on/off controls the tool takes', async () => {
+      mockEndpoints.push(makeEndpoint());
+      mockEndpointsJson = [makeConfig()];
+      const graphClient = createMockGraphClient();
+      const server = createMockServer();
+      const { registerDiscoveryTools } = await loadModule();
+      registerDiscoveryTools(server as any, graphClient as any);
+      const execute = server.tools.get('execute-tool')!.handler;
+
+      const headers = await execute({
+        tool_name: 'test-tool',
+        parameters: { includeHeaders: 'true' },
+      });
+      expect(JSON.parse(headers.content[0].text)).toMatchObject({ parameter: 'includeHeaders' });
+
+      const passed = await execute({
+        tool_name: 'test-tool',
+        parameters: {
+          confirm: 'yes',
+          expandExtendedProperties: 'true',
+          fetchAllPages: '',
+          excludeResponse: null,
+        },
+      });
+      expect(passed.isError).toBeFalsy();
+      expect(graphClient.graphRequest).toHaveBeenCalledTimes(1);
+    });
   });
 
   // ---- 11. Discovery mode respects --enabled-tools ----
