@@ -54,13 +54,13 @@ describe('query param descriptions follow the endpoint queryParams', () => {
 
   it('words the fetchAllPages advice from what the endpoint takes', () => {
     expect(getFetchAllPagesParamDescription(7)).toBe(
-      `${head}, always with $select/$filter${large} For a plain count, use $count=true with $top=1 instead.`
+      `${head}, always with $select/$filter${large}`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['top', 'filter'] })).toBe(
       `${head}, always with $filter${large}`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['select', 'count'] })).toBe(
-      `${head}, always with $select${large} For a plain count, use $count=true instead.`
+      `${head}, always with $select${large}`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['top', 'skiptoken'] })).toBe(
       `${head}${large}`
@@ -68,32 +68,18 @@ describe('query param descriptions follow the endpoint queryParams', () => {
   });
 
   // A missing queryParams reads as "takes everything", and the text sits on single-item
-  // GETs too, so $count must not be offered where the tool has no such parameter.
+  // GETs too, so $select and $filter are only named where the tool has such a parameter.
   it('names only the options the tool has among its parameters', () => {
     expect(getFetchAllPagesParamDescription(7, undefined, ['message-id', 'select'])).toBe(
       `${head}, always with $select${large}`
     );
+    expect(getFetchAllPagesParamDescription(7, undefined, ['message-id'])).toBe(`${head}${large}`);
     expect(getFetchAllPagesParamDescription(7, undefined, ['$top', '$Filter', '$count'])).toBe(
-      `${head}, always with $filter${large} For a plain count, use $count=true with $top=1 instead.`
+      `${head}, always with $filter${large}`
     );
     expect(
-      getFetchAllPagesParamDescription(7, { queryParams: ['filter'] }, ['filter', 'count'])
+      getFetchAllPagesParamDescription(7, { queryParams: ['filter'] }, ['select', 'filter'])
     ).toBe(`${head}, always with $filter${large}`);
-  });
-
-  it('adds the header directory collections need for $count', () => {
-    expect(
-      getFetchAllPagesParamDescription(7, undefined, ['top', 'select', 'count', 'ConsistencyLevel'])
-    ).toBe(
-      `${head}, always with $select${large} For a plain count, use $count=true with $top=1 and ConsistencyLevel: eventual instead.`
-    );
-  });
-
-  // The name filter runs after Graph counts, so @odata.count is not the answer there
-  it('offers no plain count on a tool with a name filter', () => {
-    expect(getFetchAllPagesParamDescription(7, { nameFilter: true }, ['top', 'count'])).toBe(
-      `${head}${large}`
-    );
   });
 
   it('keeps the $top advice on nextLink while pagination is disabled', () => {

@@ -338,8 +338,8 @@ describe('describeToolSchema parity with registerGraphTools (discovery-mode drif
     expect(discovery?.description).toBe(expected);
   });
 
-  // The text names only the options a tool takes, so tools with a narrow queryParams,
-  // single-item GETs and the directory ones all word it differently
+  // The text names only the options a tool takes, so tools with a narrow queryParams
+  // and single-item GETs word it differently
   it('matches fetchAllPages description exactly on every tool that has it', () => {
     let compared = 0;
     for (const [name, entry] of registry) {

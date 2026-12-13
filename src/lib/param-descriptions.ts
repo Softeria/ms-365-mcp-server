@@ -21,7 +21,6 @@ export interface QueryParamConfig {
   queryParams?: readonly string[];
   maxTop?: number;
   defaultSelect?: string;
-  nameFilter?: boolean;
 }
 
 /** False when the endpoint's `queryParams` leaves out `bareName` (bare, lowercase). */
@@ -209,36 +208,21 @@ export function getAccountParamDescription(accountNames: string[]): string {
 
 // The text sits on every GET tool, single items included, and a missing queryParams
 // reads as "takes everything", so an option is only named when the tool's own
-// parameters ($top and top alike) have it too.
+// parameters ($select and select alike) have it too.
 export function getFetchAllPagesParamDescription(
   maxPages: number,
   config?: QueryParamConfig,
   paramNames?: Iterable<string>
 ): string {
   const names = paramNames && new Set([...paramNames].map(bareQueryName));
-  const takes = (option: string) =>
-    isQueryParamSupported(config, option) && (names?.has(option) ?? true);
   const narrowing = ['select', 'filter']
-    .filter(takes)
+    .filter((option) => isQueryParamSupported(config, option) && (names?.has(option) ?? true))
     .map((option) => `$${option}`)
     .join('/');
-  // Directory collections answer $count only with this header, which they expose as a
-  // parameter. A name filter runs after Graph counts, so @odata.count ignores it.
-  const countWith = [
-    takes('top') && '$top=1',
-    names?.has('consistencylevel') && 'ConsistencyLevel: eventual',
-  ]
-    .filter(Boolean)
-    .join(' and ');
-  return [
-    `Follow @odata.nextLink and merge up to ${maxPages} pages into one response.`,
-    `Use when the answer needs every item (totals, grouping)${narrowing ? `, always with ${narrowing}` : ''}: the merge can be large.`,
-    takes('count') &&
-      !config?.nameFilter &&
-      `For a plain count, use $count=true${countWith ? ` with ${countWith}` : ''} instead.`,
-  ]
-    .filter(Boolean)
-    .join(' ');
+  return (
+    `Follow @odata.nextLink and merge up to ${maxPages} pages into one response. ` +
+    `Use when the answer needs every item (totals, grouping)${narrowing ? `, always with ${narrowing}` : ''}: the merge can be large.`
+  );
 }
 
 /** The shared description text for a bare OData param name, worded for this endpoint. */
