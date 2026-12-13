@@ -88,4 +88,50 @@ describe('OData nextLink preservation', () => {
 
     mockFetch.mockRestore();
   });
+
+  // Each SharePoint list item read with $expand=fields carries its own metadata URL (#893)
+  it("strips a property's own @odata.context but keeps a nested collection's nextLink", async () => {
+    const mockFetch = vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response(
+        JSON.stringify({
+          value: [
+            {
+              id: '1',
+              'fields@odata.context':
+                "https://graph.microsoft.com/v1.0/$metadata#drives('x')/list/items('1')/fields/$entity",
+              fields: { FileLeafRef: 'a.txt' },
+              'children@odata.nextLink': 'https://graph.microsoft.com/v1.0/next',
+            },
+          ],
+        }),
+        { status: 200 }
+      )
+    );
+
+    const result = await graphClient.graphRequest('/drives/x/list/items');
+
+    expect(JSON.parse(result.content[0].text).value[0]).toEqual({
+      id: '1',
+      fields: { FileLeafRef: 'a.txt' },
+      'children@odata.nextLink': 'https://graph.microsoft.com/v1.0/next',
+    });
+
+    mockFetch.mockRestore();
+  });
+
+  it('strips the same annotations from a body that carries its headers', () => {
+    const result = graphClient.formatJsonResponse({
+      data: {
+        '@odata.context': 'https://graph.microsoft.com/v1.0/$metadata#items',
+        '@odata.nextLink': 'https://graph.microsoft.com/v1.0/next',
+        value: [{ id: '1', 'fields@odata.context': 'https://graph.microsoft.com/x', fields: {} }],
+      },
+      _headers: { etag: 'W/"1"' },
+    });
+
+    expect(JSON.parse(result.content[0].text)).toEqual({
+      '@odata.nextLink': 'https://graph.microsoft.com/v1.0/next',
+      value: [{ id: '1', fields: {} }],
+    });
+  });
 });

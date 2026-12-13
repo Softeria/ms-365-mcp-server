@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   getFetchAllPagesParamDescription,
   getODataParamDescription,
@@ -6,6 +6,16 @@ import {
 } from '../src/lib/param-descriptions.js';
 
 describe('query param descriptions follow the endpoint queryParams', () => {
+  // The $top text depends on it, so no test reads whatever the shell has set
+  const pagination = process.env.MS365_MCP_ALLOW_PAGINATION;
+  beforeEach(() => {
+    delete process.env.MS365_MCP_ALLOW_PAGINATION;
+  });
+  afterEach(() => {
+    if (pagination === undefined) delete process.env.MS365_MCP_ALLOW_PAGINATION;
+    else process.env.MS365_MCP_ALLOW_PAGINATION = pagination;
+  });
+
   // The text every tool without queryParams got before descriptions were derived from them
   const unrestricted: Record<string, string> = {
     filter:
@@ -14,7 +24,7 @@ describe('query param descriptions follow the endpoint queryParams', () => {
       'KQL search query in one pair of double quotes; directory (users/groups) instead quotes each clause with no outer pair. Cannot combine with $filter.',
     expand:
       'Navigation properties to inline, e.g. attachments on a message or event. Only navigation properties can be expanded: expanding a non-navigation property such as a message body fails with "Parsing OData Select and Expand failed". Request ordinary fields with $select instead. Some APIs accept only one relationship per request, so prefer a single value. Some relationships support nested selection, e.g. children($select=id,name).',
-    top: 'Page size (Graph $top). Start small (e.g. 5–15) so responses fit the model context; raise only if needed. Use $select to return fewer fields per item. For more rows, use @odata.nextLink from the response instead of a very large $top.',
+    top: "Page size (Graph $top). Start small (e.g. 5–15) so responses fit the model context; raise only if needed. Use $select to return fewer fields per item. For every row, use fetchAllPages; $top is then each page's size, not a limit, so raise it to need fewer requests.",
     skip: 'Items to skip for pagination. Not supported with $search.',
   };
 
@@ -38,22 +48,59 @@ describe('query param descriptions follow the endpoint queryParams', () => {
     );
   });
 
+  const head =
+    'Follow @odata.nextLink and merge up to 7 pages into one response. Use when the answer needs every item (totals, grouping)';
+  const large = ': the merge can be large.';
+
   it('words the fetchAllPages advice from what the endpoint takes', () => {
-    const head =
-      'Follow @odata.nextLink and merge up to 7 pages into one response. Can return enormous payloads—only when the user explicitly needs a full export.';
     expect(getFetchAllPagesParamDescription(7)).toBe(
-      `${head} Prefer a small $top first, then paginate or narrow with $filter/$search.`
+      `${head}, always with $select/$filter${large} For a plain count, use $count=true with $top=1 instead.`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['top', 'filter'] })).toBe(
-      `${head} Prefer a small $top first, then paginate or narrow with $filter.`
+      `${head}, always with $filter${large}`
+    );
+    expect(getFetchAllPagesParamDescription(7, { queryParams: ['select', 'count'] })).toBe(
+      `${head}, always with $select${large} For a plain count, use $count=true instead.`
     );
     expect(getFetchAllPagesParamDescription(7, { queryParams: ['top', 'skiptoken'] })).toBe(
-      `${head} Prefer a small $top first, then paginate.`
+      `${head}${large}`
     );
-    expect(getFetchAllPagesParamDescription(7, { queryParams: ['filter'] })).toBe(
-      `${head} Narrow with $filter first.`
+  });
+
+  // A missing queryParams reads as "takes everything", and the text sits on single-item
+  // GETs too, so $count must not be offered where the tool has no such parameter.
+  it('names only the options the tool has among its parameters', () => {
+    expect(getFetchAllPagesParamDescription(7, undefined, ['message-id', 'select'])).toBe(
+      `${head}, always with $select${large}`
     );
-    expect(getFetchAllPagesParamDescription(7, { queryParams: [] })).toBe(head);
+    expect(getFetchAllPagesParamDescription(7, undefined, ['$top', '$Filter', '$count'])).toBe(
+      `${head}, always with $filter${large} For a plain count, use $count=true with $top=1 instead.`
+    );
+    expect(
+      getFetchAllPagesParamDescription(7, { queryParams: ['filter'] }, ['filter', 'count'])
+    ).toBe(`${head}, always with $filter${large}`);
+  });
+
+  it('adds the header directory collections need for $count', () => {
+    expect(
+      getFetchAllPagesParamDescription(7, undefined, ['top', 'select', 'count', 'ConsistencyLevel'])
+    ).toBe(
+      `${head}, always with $select${large} For a plain count, use $count=true with $top=1 and ConsistencyLevel: eventual instead.`
+    );
+  });
+
+  // The name filter runs after Graph counts, so @odata.count is not the answer there
+  it('offers no plain count on a tool with a name filter', () => {
+    expect(getFetchAllPagesParamDescription(7, { nameFilter: true }, ['top', 'count'])).toBe(
+      `${head}${large}`
+    );
+  });
+
+  it('keeps the $top advice on nextLink while pagination is disabled', () => {
+    process.env.MS365_MCP_ALLOW_PAGINATION = 'false';
+    expect(getODataParamDescription('top')).toBe(
+      'Page size (Graph $top). Start small (e.g. 5–15) so responses fit the model context; raise only if needed. Use $select to return fewer fields per item. For more rows, use @odata.nextLink from the response instead of a very large $top.'
+    );
   });
 
   it('matches queryParams names case-insensitively, as the bare lowercase name', () => {

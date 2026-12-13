@@ -21,6 +21,7 @@ export interface QueryParamConfig {
   queryParams?: readonly string[];
   maxTop?: number;
   defaultSelect?: string;
+  nameFilter?: boolean;
 }
 
 /** False when the endpoint's `queryParams` leaves out `bareName` (bare, lowercase). */
@@ -29,6 +30,11 @@ export function isQueryParamSupported(
   bareName: string
 ): boolean {
   return config?.queryParams?.some((name) => name.toLowerCase() === bareName) ?? true;
+}
+
+/** A parameter name in the form isQueryParamSupported takes: no leading $, lowercase. */
+function bareQueryName(name: string): string {
+  return name.replace(/^\$/, '').toLowerCase();
 }
 
 /**
@@ -112,8 +118,16 @@ const TOP_SENTENCES: readonly Sentence[] = [
   'Page size (Graph $top).',
   'Start small (e.g. 5–15) so responses fit the model context; raise only if needed.',
   ['Use $select to return fewer fields per item.', 'select'],
-  'For more rows, use @odata.nextLink from the response instead of a very large $top.',
 ];
+
+// fetchAllPages sends every request with the caller's $top, so a small one means many
+// requests and reaches the page cap sooner (#893).
+function getTopParamDescription(config?: QueryParamConfig): string {
+  const moreRows = paginationAllowed()
+    ? "For every row, use fetchAllPages; $top is then each page's size, not a limit, so raise it to need fewer requests."
+    : 'For more rows, use @odata.nextLink from the response instead of a very large $top.';
+  return `${describeWith(TOP_SENTENCES, config)} ${moreRows}`;
+}
 
 const SKIP_SENTENCES: readonly Sentence[] = [
   'Items to skip for pagination.',
@@ -139,7 +153,7 @@ export function isSkiptokenApplicable(
   if (tool.method.toUpperCase() !== 'GET') return false;
   if (config?.queryParams) return isQueryParamSupported(config, 'skiptoken');
   for (const name of paramNames) {
-    if (COLLECTION_QUERY_PARAMS.has(name.replace(/^\$/, '').toLowerCase())) return true;
+    if (COLLECTION_QUERY_PARAMS.has(bareQueryName(name))) return true;
   }
   return false;
 }
@@ -193,21 +207,35 @@ export function getAccountParamDescription(accountNames: string[]): string {
   );
 }
 
+// The text sits on every GET tool, single items included, and a missing queryParams
+// reads as "takes everything", so an option is only named when the tool's own
+// parameters ($top and top alike) have it too.
 export function getFetchAllPagesParamDescription(
   maxPages: number,
-  config?: QueryParamConfig
+  config?: QueryParamConfig,
+  paramNames?: Iterable<string>
 ): string {
-  const narrowing = ['filter', 'search']
-    .filter((option) => isQueryParamSupported(config, option))
+  const names = paramNames && new Set([...paramNames].map(bareQueryName));
+  const takes = (option: string) =>
+    isQueryParamSupported(config, option) && (names?.has(option) ?? true);
+  const narrowing = ['select', 'filter']
+    .filter(takes)
     .map((option) => `$${option}`)
     .join('/');
-  const advice = isQueryParamSupported(config, 'top')
-    ? `Prefer a small $top first, then paginate${narrowing ? ` or narrow with ${narrowing}` : ''}.`
-    : narrowing && `Narrow with ${narrowing} first.`;
+  // Directory collections answer $count only with this header, which they expose as a
+  // parameter. A name filter runs after Graph counts, so @odata.count ignores it.
+  const countWith = [
+    takes('top') && '$top=1',
+    names?.has('consistencylevel') && 'ConsistencyLevel: eventual',
+  ]
+    .filter(Boolean)
+    .join(' and ');
   return [
     `Follow @odata.nextLink and merge up to ${maxPages} pages into one response.`,
-    'Can return enormous payloads—only when the user explicitly needs a full export.',
-    advice,
+    `Use when the answer needs every item (totals, grouping)${narrowing ? `, always with ${narrowing}` : ''}: the merge can be large.`,
+    takes('count') &&
+      !config?.nameFilter &&
+      `For a plain count, use $count=true${countWith ? ` with ${countWith}` : ''} instead.`,
   ]
     .filter(Boolean)
     .join(' ');
@@ -232,7 +260,7 @@ export function getODataParamDescription(
     case 'orderby':
       return ORDERBY_PARAM_DESCRIPTION;
     case 'top':
-      return describeWith(TOP_SENTENCES, config);
+      return getTopParamDescription(config);
     case 'skip':
       return describeWith(SKIP_SENTENCES, config);
     case 'count':

@@ -224,6 +224,19 @@ function extractPayloadMetadata(data: unknown): Partial<GraphResponseMetadata> {
   };
 }
 
+// The OData annotations taken out of a response. The paging links and the count stay,
+// and so does a nested collection's own nextLink; a property's own context goes, like the
+// fields@odata.context on every list item read with $expand=fields (#893).
+function isStrippedODataKey(key: string): boolean {
+  return (
+    (key.startsWith('@odata.') &&
+      key !== '@odata.nextLink' &&
+      key !== '@odata.deltaLink' &&
+      key !== '@odata.count') ||
+    key.endsWith('@odata.context')
+  );
+}
+
 function extractBatchMetadata(data: unknown): Partial<GraphResponseMetadata> {
   if (!isRecord(data) || !Array.isArray(data.responses)) return {};
 
@@ -827,12 +840,7 @@ class GraphClient {
       const removeODataProps = (obj: Record<string, unknown>): void => {
         if (typeof obj === 'object' && obj !== null) {
           Object.keys(obj).forEach((key) => {
-            if (
-              key.startsWith('@odata.') &&
-              key !== '@odata.nextLink' &&
-              key !== '@odata.deltaLink' &&
-              key !== '@odata.count'
-            ) {
+            if (isStrippedODataKey(key)) {
               delete obj[key];
             } else if (typeof obj[key] === 'object') {
               removeODataProps(obj[key] as Record<string, unknown>);
@@ -868,12 +876,7 @@ class GraphClient {
     const removeODataProps = (obj: Record<string, unknown>): void => {
       if (typeof obj === 'object' && obj !== null) {
         Object.keys(obj).forEach((key) => {
-          if (
-            key.startsWith('@odata.') &&
-            key !== '@odata.nextLink' &&
-            key !== '@odata.deltaLink' &&
-            key !== '@odata.count'
-          ) {
+          if (isStrippedODataKey(key)) {
             delete obj[key];
           } else if (typeof obj[key] === 'object') {
             removeODataProps(obj[key] as Record<string, unknown>);
