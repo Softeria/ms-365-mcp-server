@@ -2109,6 +2109,22 @@
     "llmTip": "To @mention someone, put <at user-id=\"<aad-user-id>\">Display Name</at> in the html content; the server numbers the tag and builds the mentions array. Use the userId field (not id) from list-team-members or list-chat-members. Use contentType html in the body."
   },
   {
+    "pathPattern": "/me/chats/{chat-id}/messages/{chatMessage-id}/softDelete",
+    "method": "post",
+    "toolName": "delete-chat-message",
+    "presets": ["teams", "work"],
+    "workScopes": ["Chat.ReadWrite"],
+    "llmTip": "Soft-deletes a Teams chat message. Reversible: undo-delete-chat-message restores it."
+  },
+  {
+    "pathPattern": "/me/chats/{chat-id}/messages/{chatMessage-id}/undoSoftDelete",
+    "method": "post",
+    "toolName": "undo-delete-chat-message",
+    "presets": ["teams", "work"],
+    "workScopes": ["Chat.ReadWrite"],
+    "llmTip": "Restores a Teams chat message that was soft-deleted with delete-chat-message."
+  },
+  {
     "pathPattern": "/chats/{chat-id}/messages/{chatMessage-id}/hostedContents",
     "method": "get",
     "toolName": "list-chat-message-hosted-contents",
@@ -2308,6 +2324,38 @@
     "workScopes": ["ChannelMessage.ReadWrite"],
     "mentionShorthand": true,
     "llmTip": "To @mention someone, put <at user-id=\"<aad-user-id>\">Display Name</at> in the html content; the server numbers the tag and builds the mentions array. Use the userId field (not id) from list-team-members or list-chat-members. Use contentType html in the body."
+  },
+  {
+    "pathPattern": "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/softDelete",
+    "method": "post",
+    "toolName": "delete-channel-message",
+    "presets": ["teams", "work"],
+    "workScopes": ["ChannelMessage.ReadWrite"],
+    "llmTip": "Soft-deletes a Teams channel message. Reversible: undo-delete-channel-message restores it."
+  },
+  {
+    "pathPattern": "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/undoSoftDelete",
+    "method": "post",
+    "toolName": "undo-delete-channel-message",
+    "presets": ["teams", "work"],
+    "workScopes": ["ChannelMessage.ReadWrite"],
+    "llmTip": "Restores a Teams channel message that was soft-deleted with delete-channel-message."
+  },
+  {
+    "pathPattern": "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/replies/{chatMessage-id1}/softDelete",
+    "method": "post",
+    "toolName": "delete-channel-message-reply",
+    "presets": ["teams", "work"],
+    "workScopes": ["ChannelMessage.ReadWrite"],
+    "llmTip": "Soft-deletes a reply to a Teams channel message. Reversible: undo-delete-channel-message-reply restores it. chatMessageId is the parent message, chatMessageId1 the reply."
+  },
+  {
+    "pathPattern": "/teams/{team-id}/channels/{channel-id}/messages/{chatMessage-id}/replies/{chatMessage-id1}/undoSoftDelete",
+    "method": "post",
+    "toolName": "undo-delete-channel-message-reply",
+    "presets": ["teams", "work"],
+    "workScopes": ["ChannelMessage.ReadWrite"],
+    "llmTip": "Restores a reply to a Teams channel message that was soft-deleted with delete-channel-message-reply. chatMessageId is the parent message, chatMessageId1 the reply."
   },
   {
     "pathPattern": "/teams/{team-id}/members",
