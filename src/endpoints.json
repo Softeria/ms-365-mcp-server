@@ -318,6 +318,42 @@
     "presets": ["work"],
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
+    "inferAttachmentODataType": true,
+    "requestBodySchema": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "@odata.type": {
+          "type": "string",
+          "description": "Attachment OData type: '#microsoft.graph.fileAttachment' (default when omitted with contentBytes), '#microsoft.graph.itemAttachment', or '#microsoft.graph.referenceAttachment'."
+        },
+        "name": {
+          "type": "string",
+          "description": "Attachment filename (for fileAttachment) or display name."
+        },
+        "contentBytes": {
+          "type": "string",
+          "description": "Base64-encoded file contents (verbatim, for fileAttachment under 3MB)."
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME type, e.g. 'application/pdf' or 'image/png'."
+        },
+        "isInline": {
+          "type": "boolean",
+          "description": "True if referenced inline via cid:<contentId> in HTML."
+        },
+        "contentId": {
+          "type": "string",
+          "description": "Content-ID for inline attachments referenced as src='cid:<contentId>'."
+        },
+        "size": {
+          "type": "integer",
+          "description": "Length of the attachment in bytes."
+        }
+      },
+      "additionalProperties": true
+    },
     "llmTip": "Body requires @odata.type: {\"@odata.type\": \"#microsoft.graph.fileAttachment\", \"name\": \"file.pdf\", \"contentBytes\": \"<base64>\"}. Graph has no working path for 3MB and above here: upload sessions return 403 in a shared or delegated mailbox."
   },
   {
@@ -399,6 +435,42 @@
     "toolName": "add-mail-attachment",
     "presets": ["mail", "outlook", "personal"],
     "scopes": ["Mail.ReadWrite"],
+    "inferAttachmentODataType": true,
+    "requestBodySchema": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "@odata.type": {
+          "type": "string",
+          "description": "Attachment OData type: '#microsoft.graph.fileAttachment' (default when omitted with contentBytes), '#microsoft.graph.itemAttachment', or '#microsoft.graph.referenceAttachment'."
+        },
+        "name": {
+          "type": "string",
+          "description": "Attachment filename (for fileAttachment) or display name."
+        },
+        "contentBytes": {
+          "type": "string",
+          "description": "Base64-encoded file contents (verbatim, for fileAttachment under 3MB)."
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME type, e.g. 'application/pdf' or 'image/png'."
+        },
+        "isInline": {
+          "type": "boolean",
+          "description": "True if referenced inline via cid:<contentId> in HTML."
+        },
+        "contentId": {
+          "type": "string",
+          "description": "Content-ID for inline attachments referenced as src='cid:<contentId>'."
+        },
+        "size": {
+          "type": "integer",
+          "description": "Length of the attachment in bytes."
+        }
+      },
+      "additionalProperties": true
+    },
     "llmTip": "The only path for attachments under 3MB. contentBytes must carry the complete base64 verbatim; a truncated argument fails with 400 UnableToDeserializePostBody. At 3MB and above use create-mail-attachment-upload-session, which rejects anything smaller. Body requires @odata.type: {\"@odata.type\": \"#microsoft.graph.fileAttachment\", \"name\": \"file.pdf\", \"contentBytes\": \"<base64>\"}."
   },
   {
@@ -3223,6 +3295,42 @@
     "toolName": "add-calendar-event-attachment",
     "presets": ["calendar", "outlook", "personal"],
     "scopes": ["Calendars.ReadWrite"],
+    "inferAttachmentODataType": true,
+    "requestBodySchema": {
+      "type": "object",
+      "required": ["name"],
+      "properties": {
+        "@odata.type": {
+          "type": "string",
+          "description": "Attachment OData type: '#microsoft.graph.fileAttachment' (default when omitted with contentBytes), '#microsoft.graph.itemAttachment', or '#microsoft.graph.referenceAttachment'."
+        },
+        "name": {
+          "type": "string",
+          "description": "Attachment filename (for fileAttachment) or display name."
+        },
+        "contentBytes": {
+          "type": "string",
+          "description": "Base64-encoded file contents (verbatim, for fileAttachment under 3MB)."
+        },
+        "contentType": {
+          "type": "string",
+          "description": "MIME type, e.g. 'application/pdf' or 'image/png'."
+        },
+        "isInline": {
+          "type": "boolean",
+          "description": "True if referenced inline via cid:<contentId> in HTML."
+        },
+        "contentId": {
+          "type": "string",
+          "description": "Content-ID for inline attachments referenced as src='cid:<contentId>'."
+        },
+        "size": {
+          "type": "integer",
+          "description": "Length of the attachment in bytes."
+        }
+      },
+      "additionalProperties": true
+    },
     "llmTip": "Under 3MB only. Body requires @odata.type: {\"@odata.type\": \"#microsoft.graph.fileAttachment\", \"name\": \"file.pdf\", \"contentBytes\": \"<base64>\"}. At 3MB and above use create-calendar-event-attachment-upload-session."
   },
   {
