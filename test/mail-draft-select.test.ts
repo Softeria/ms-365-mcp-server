@@ -10,7 +10,7 @@ import { describeToolSchema } from '../src/lib/tool-schema.js';
 // default, and every message-returning draft tool takes select, which Microsoft's spec
 // leaves out.
 const DEFAULT =
-  'id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey';
+  'id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey';
 const DEFAULTED: Record<string, Record<string, unknown>> = {
   'create-reply-draft': { messageId: 'm1' },
   'create-reply-all-draft': { messageId: 'm1' },
@@ -28,6 +28,7 @@ const SELECT_ONLY: Record<string, Record<string, unknown>> = {
 
 const DRAFT = {
   id: 'd1',
+  internetMessageId: '<d1@contoso.com>',
   webLink: 'https://outlook.office365.com/owa/?ItemID=d1',
   subject: 'RE: hi',
   from: { emailAddress: { address: 'me@contoso.com' } },

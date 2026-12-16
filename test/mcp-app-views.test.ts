@@ -532,6 +532,7 @@ describe('mail draft view', () => {
         expect(names(host)).toEqual([get, list, get, list, send]);
         expect(graphRequest).toHaveBeenCalledTimes(7);
         expect(graphRequest.mock.calls.at(-1)?.[0]).toBe(path + '/send');
+        expect(el(host, 'heading').textContent).toBe('Sent mail');
         expect(el(host, 'status').textContent).toBe('Sent.');
       } finally {
         await client.close();
@@ -810,7 +811,7 @@ describe('mail draft view', () => {
     [
       'has left Drafts',
       { ...text({ error: 'ErrorItemNotFound: The item was not found' }), isError: true },
-      'ErrorItemNotFound: The item was not found.',
+      'This draft is no longer in Drafts.',
     ],
   ] as const)(
     'gives up on an unanswered Send after 10 minutes, and sends nothing when the message %s by then',
@@ -975,6 +976,258 @@ describe('mail draft view', () => {
       'The draft or its attachments changed. Review them and press Send again.'
     );
     expect(el(host, 'manual').hidden).toBe(true);
+  });
+
+  const graphNotFound = {
+    ...text({
+      error:
+        'Microsoft Graph API error: 404 Not Found - ' +
+        JSON.stringify({
+          error: {
+            code: 'ErrorItemNotFound',
+            message: 'The specified object was not found in the store.',
+            innererror: {
+              type: 'Microsoft.Mapi.MapiExceptionNotFound',
+              message: 'MapiExceptionNotFound: GetPropertiesSpecific operation has failed',
+            },
+          },
+        }),
+    }),
+    isError: true,
+  };
+
+  it.each([
+    [
+      'create-draft-email',
+      'get-mail-message',
+      'list-mail-attachments',
+      'list-mail-folder-messages',
+      'send-draft-message',
+      '',
+    ],
+    [
+      'create-shared-mailbox-draft',
+      'get-shared-mailbox-message',
+      'list-shared-mailbox-attachments',
+      'list-shared-mailbox-folder-messages',
+      'send-shared-mailbox-draft',
+      'shared@example.com',
+    ],
+  ] as const)(
+    'shows Sent when %s reopens after the draft left Drafts and is found in Sent Items',
+    async (create, get, list, sentTool, send, userId) => {
+      const internetMessageId = "<msg'1@example.com>";
+      const createdDraft = { ...draft, internetMessageId };
+      const sentMessage = {
+        ...read,
+        id: 'AAMkSent=',
+        internetMessageId,
+        isDraft: false,
+      };
+      const mailbox = userId ? { userId } : {};
+      const root = userId ? '/users/shared%40example.com' : '/me';
+      const graphRequest = vi
+        .fn()
+        .mockResolvedValueOnce({
+          ...graphNotFound,
+          _meta: { http_status: 404, error_code: 'ErrorItemNotFound' },
+        })
+        .mockResolvedValueOnce(text({ value: [sentMessage] }));
+      const { client, page } = await connectPage(
+        'mail-draft',
+        create,
+        `^(${create}|${get}|${list}|${sentTool}|${send})$`,
+        { orgMode: true, multiAccount: true },
+        { graphRequest, serialize: JSON.stringify } as unknown as GraphClient
+      );
+      try {
+        const args = {
+          ...mailbox,
+          account: 'primary@example.com',
+          body: { subject: draft.subject },
+        };
+        const host = await open(page, createdDraft, args, everything, null);
+        const relay = async () => {
+          const params = host.request('tools/call')!.params;
+          const reply = await client.callTool(params);
+          // Omit _meta to match hosts that strip it when forwarding to a view.
+          host.answer('tools/call', { content: reply.content, isError: reply.isError });
+          await host.flush();
+          return params;
+        };
+        expect((await relay()).name).toBe(get);
+        expect(el(host, 'status').textContent).toBe('Checking Sent Items...');
+        const sentCall = await relay();
+        expect(sentCall.name).toBe(sentTool);
+        expect(sentCall.arguments).toMatchObject({
+          ...mailbox,
+          account: 'primary@example.com',
+          mailFolderId: 'sentitems',
+          filter: "internetMessageId eq '<msg''1@example.com>'",
+          top: 1,
+        });
+        expect(graphRequest.mock.calls[1]?.[0]).toContain(
+          root + '/mailFolders/sentitems/messages?'
+        );
+        expect(el(host, 'heading').textContent).toBe('Sent mail');
+        expect(el(host, 'status').textContent).toBe('Sent.');
+        expect(el(host, 'status').classList.contains('error')).toBe(false);
+        expect(el(host, 'body').textContent).toBe(read.body.content);
+        expect(el(host, 'fields').textContent).not.toContain('Saved draft revision');
+        expect(el(host, 'send').hidden).toBe(true);
+        expect(el(host, 'open').hidden).toBe(true);
+        expect(el(host, 'attachments').hidden).toBe(true);
+        expect(el(host, 'manual').hidden).toBe(true);
+      } finally {
+        await client.close();
+      }
+    }
+  );
+
+  it.each([
+    [
+      'no sent lookup tool is bound',
+      false,
+      { ...draft, internetMessageId: '<m@example.com>' },
+      null,
+    ],
+    ['the draft has no internetMessageId', true, draft, null],
+    [
+      'Sent Items has no matching message',
+      true,
+      { ...draft, internetMessageId: '<m@example.com>' },
+      text({ value: [] }),
+    ],
+    [
+      'Sent Items returns a draft instead of a sent message',
+      true,
+      { ...draft, internetMessageId: '<m@example.com>' },
+      text({ value: [{ ...read, internetMessageId: '<m@example.com>', isDraft: true }] }),
+    ],
+    [
+      'Sent Items returns a message with a different internetMessageId',
+      true,
+      { ...draft, internetMessageId: '<m@example.com>' },
+      text({ value: [{ ...read, internetMessageId: '<other@example.com>', isDraft: false }] }),
+    ],
+    [
+      'Sent Items lookup fails',
+      true,
+      { ...draft, internetMessageId: '<m@example.com>' },
+      { ...text({ error: 'Graph is busy' }), isError: true },
+    ],
+  ] as const)(
+    'shows a clean gone state without Send or raw Graph JSON when 404 occurs and %s',
+    async (_label, withSentTool, message, sentReply) => {
+      const page = withSentTool
+        ? await servedPage(
+            'mail-draft',
+            'create-draft-email',
+            '^(create-draft-email|get-mail-message|list-mail-attachments|list-mail-folder-messages|send-draft-message)$'
+          )
+        : mePage;
+      const host = await open(page, message, {}, everything, null);
+      host.answer('tools/call', graphNotFound);
+      await host.flush();
+      if (sentReply !== null) {
+        expect(host.request('tools/call')!.params.name).toBe('list-mail-folder-messages');
+        host.answer('tools/call', sentReply);
+        await host.flush();
+      }
+      expect(el(host, 'heading').textContent).toBe('Mail draft');
+      expect(el(host, 'status').textContent).toBe(
+        'This draft is no longer in Drafts. It may have been sent or deleted.'
+      );
+      expect(el(host, 'status').classList.contains('error')).toBe(false);
+      expect(el(host, 'status').textContent).not.toContain('MapiExceptionNotFound');
+      expect(el(host, 'send').hidden).toBe(true);
+      expect(el(host, 'open').hidden).toBe(true);
+      expect(el(host, 'attachments').hidden).toBe(true);
+      expect(el(host, 'manual').hidden).toBe(true);
+      expect(el(host, 'fields').textContent).not.toContain('Saved draft revision');
+    }
+  );
+
+  it('confirms Sent on retry after a timed-out Send when the message is in Sent Items', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const internetMessageId = '<sent-after-timeout@example.com>';
+    const page = await servedPage(
+      'mail-draft',
+      'create-draft-email',
+      '^(create-draft-email|get-mail-message|list-mail-attachments|list-mail-folder-messages|send-draft-message)$'
+    );
+    const host = await open(page, { ...draft, internetMessageId }, {}, everything, {
+      ...read,
+      internetMessageId,
+    });
+    await clickSend(host, { ...read, internetMessageId });
+    await vi.advanceTimersByTimeAsync(600_000);
+    expect(el(host, 'status').classList.contains('error')).toBe(true);
+
+    el(host, 'send').click();
+    host.answer('tools/call', graphNotFound);
+    await host.flush();
+    expect(host.request('tools/call')!.params.name).toBe('list-mail-folder-messages');
+    host.answer(
+      'tools/call',
+      text({ value: [{ ...read, id: 'AAMkSent=', internetMessageId, isDraft: false }] })
+    );
+    await host.flush();
+    expect(el(host, 'status').textContent).toBe('Sent.');
+    expect(el(host, 'status').classList.contains('error')).toBe(false);
+    expect(el(host, 'send').hidden).toBe(true);
+    expect(sends(host)).toHaveLength(1);
+  });
+
+  it('summarizes verbose Graph JSON errors on transient failures while keeping retry available', async () => {
+    const host = await open(mePage, draft, undefined, everything, null);
+    host.answer('tools/call', {
+      ...text({
+        error:
+          'Microsoft Graph API error: 503 Service Unavailable - ' +
+          JSON.stringify({
+            error: {
+              code: 'ErrorServerBusy',
+              message: 'The server cannot service this request right now.',
+              innererror: { message: 'Huge internal trace' },
+            },
+          }),
+      }),
+      isError: true,
+    });
+    await host.flush();
+    expect(el(host, 'status').textContent).toBe(
+      'ErrorServerBusy: The server cannot service this request right now.'
+    );
+    expect(el(host, 'status').classList.contains('error')).toBe(true);
+    expect(el(host, 'send').hidden).toBe(false);
+    expect(el(host, 'send').disabled).toBe(false);
+    expect(el(host, 'open').hidden).toBe(false);
+  });
+
+  it('handles 404 ErrorItemNotFound even when the host rejects tools/call as a JSON-RPC error', async () => {
+    const internetMessageId = '<rejected-404@example.com>';
+    const page = await servedPage(
+      'mail-draft',
+      'create-draft-email',
+      '^(create-draft-email|get-mail-message|list-mail-attachments|list-mail-folder-messages|send-draft-message)$'
+    );
+    const host = await open(page, { ...draft, internetMessageId }, {}, everything, null);
+    host.fail(
+      'tools/call',
+      'Microsoft Graph API error: 404 Not Found - {"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}\n'
+    );
+    await host.flush();
+    expect(host.request('tools/call')!.params.name).toBe('list-mail-folder-messages');
+    host.answer(
+      'tools/call',
+      text({ value: [{ ...read, id: 'AAMkSent=', internetMessageId, isDraft: false }] })
+    );
+    await host.flush();
+    expect(el(host, 'status').textContent).toBe('Sent.');
+    expect(el(host, 'status').classList.contains('error')).toBe(false);
+    expect(el(host, 'send').hidden).toBe(true);
+    expect(el(host, 'open').hidden).toBe(true);
   });
 });
 

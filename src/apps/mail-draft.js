@@ -12,6 +12,19 @@
     bccRecipients: 'Bcc',
     replyTo: 'Reply to',
   };
+  const SENT_SELECT = [
+    'id',
+    'internetMessageId',
+    'isDraft',
+    'subject',
+    'from',
+    'toRecipients',
+    'ccRecipients',
+    'bccRecipients',
+    'replyTo',
+    'body',
+    'bodyPreview',
+  ];
 
   let config = {};
   try {
@@ -24,6 +37,7 @@
   const shared = (str(config.toolName) || '').startsWith('create-shared-mailbox-');
 
   const els = {
+    heading: document.getElementById('heading'),
     subject: document.getElementById('subject'),
     fields: document.getElementById('fields'),
     body: document.getElementById('body'),
@@ -110,10 +124,21 @@
     state.attachments = undefined;
     state.attachmentIssue = undefined;
     state.read = false;
+    state.gone = false;
     state.error = undefined;
     try {
-      const result = await call('get', args);
-      const current = bridge.readToolResult(result, 'Reading the draft failed.');
+      let result;
+      let current;
+      try {
+        result = await call('get', args);
+        current = bridge.readToolResult(result, 'Reading the draft failed.');
+      } catch (error) {
+        if (isNotFound(result, error)) {
+          await handleNotFound();
+          return;
+        }
+        throw error;
+      }
       if (!isObject(current) || current.id !== args.messageId) {
         throw new Error('This result is not the draft.');
       }
@@ -125,7 +150,7 @@
       state.draft = current;
       state.read = true;
     } catch (error) {
-      state.error = error.message;
+      state.error = formatError(error.message);
       return;
     }
 
@@ -164,6 +189,50 @@
       state.review = reviewKey(state.draft, items);
     } catch {
       state.attachmentIssue = 'Attachment inventory unavailable.';
+    }
+  }
+
+  // Exchange removes the draft's EntryID from Drafts when it is sent or deleted, so a reopened
+  // view gets 404 ErrorItemNotFound. Confirm Sent Items via internetMessageId when possible;
+  // otherwise fall back to a read-only gone state without claiming it was sent.
+  async function handleNotFound() {
+    const sent = await findSentMessage();
+    if (sent) {
+      state.draft = sent;
+      state.sent = true;
+      state.sendFailed = false;
+      return;
+    }
+    state.gone = true;
+  }
+
+  async function findSentMessage() {
+    const internetMessageId = str(state.draft?.internetMessageId);
+    if (!str(tools.sent) || !internetMessageId || /[\r\n]/.test(internetMessageId)) {
+      return undefined;
+    }
+    state.busy = 'Checking Sent Items...';
+    render();
+    try {
+      const { userId, account } = mailboxArgs();
+      const result = await call('sent', {
+        mailFolderId: 'sentitems',
+        filter: "internetMessageId eq '" + internetMessageId.replace(/'/g, "''") + "'",
+        select: SENT_SELECT,
+        top: 1,
+        ...(userId && { userId }),
+        ...(account && { account }),
+      });
+      const data = bridge.readToolResult(result, 'Checking Sent Items failed.');
+      if (!isObject(data) || !Array.isArray(data.value)) return undefined;
+      return data.value.find(
+        (item) =>
+          isObject(item) &&
+          item.isDraft === false &&
+          str(item.internetMessageId) === internetMessageId
+      );
+    } catch {
+      return undefined;
     }
   }
 
@@ -239,9 +308,11 @@
     await refresh();
     // A draft that reads fine was not sent. One that cannot be read after a failed Send
     // most likely was: it leaves Drafts, and its id with it.
-    if (state.read) state.sendFailed = false;
-    else if (state.sendFailed && state.error) {
-      state.error = sentence(state.error) + ' If the earlier Send went out, it is in Sent Items.';
+    if (state.read || state.sent) state.sendFailed = false;
+    else if (state.sendFailed && (state.error || state.gone)) {
+      state.error =
+        (state.error ? sentence(state.error) : 'This draft is no longer in Drafts.') +
+        ' If the earlier Send went out, it is in Sent Items.';
     }
     if (state.review && state.review !== reviewed) {
       // Nothing goes out on the click that first shows a review: after an edit, or when the
@@ -266,7 +337,9 @@
         // back, so every failure says to look first. The next click reads the draft again
         // before it sends.
         state.sendFailed = true;
-        state.error = sentence(error.message) + ' Check Sent Items in Outlook before trying again.';
+        state.error =
+          sentence(formatError(error.message)) +
+          ' Check Sent Items in Outlook before trying again.';
       }
       state.sending = false;
     }
@@ -293,6 +366,7 @@
     return Boolean(
       draft &&
       !state.sent &&
+      !state.gone &&
       !state.sending &&
       (state.read || !state.busy) &&
       bridge.capabilities.openLinks &&
@@ -314,6 +388,7 @@
 
   function render() {
     const draft = state.draft;
+    els.heading.textContent = state.sent ? 'Sent mail' : 'Mail draft';
     els.subject.hidden = !draft;
     els.subject.textContent = draft ? availableSubject(draft) : '';
     els.fields.replaceChildren(...(draft ? fields(draft) : []));
@@ -328,13 +403,14 @@
         : typeof draft.bodyPreview === 'string'
           ? 'Body excerpt (full body unavailable here)'
           : 'Body unavailable';
-    renderAttachments(draft && !state.sent);
+    renderAttachments(draft && !state.sent && !state.gone);
 
-    els.send.hidden = !draft || state.sent || !str(tools.send) || !bridge.capabilities.serverTools;
+    els.send.hidden =
+      !draft || state.sent || state.gone || !str(tools.send) || !bridge.capabilities.serverTools;
     els.send.disabled = !canSend();
     const openable = canOpenDraft();
     els.open.hidden = !openable;
-    els.manual.hidden = !draft || state.sent || (openable && !state.openFailed);
+    els.manual.hidden = !draft || state.sent || state.gone || (openable && !state.openFailed);
     if (draft) {
       const { userId, account } = mailboxArgs();
       const selectedAccount = clean(account);
@@ -350,6 +426,8 @@
     if (state.error) setStatus(state.error, true);
     else if (!draft) setStatus('Loading...', false);
     else if (state.sent) setStatus('Sent.', false);
+    else if (state.gone)
+      setStatus('This draft is no longer in Drafts. It may have been sent or deleted.', false);
     else if (state.busy) setStatus(state.busy, false);
     else if (state.openFailed) setStatus('Could not open the draft in Outlook.', true);
     else if (!state.read)
@@ -410,7 +488,7 @@
       else if (list.length || key === 'toRecipients')
         rows.push(...field(label, recipientsText(list) || 'Nobody yet'));
     }
-    if (draft.isDraft !== true || !str(draft.changeKey))
+    if (!state.sent && !state.gone && (draft.isDraft !== true || !str(draft.changeKey)))
       rows.push(...field('Saved draft revision', 'Unavailable'));
     return rows;
   }
@@ -430,6 +508,7 @@
     return Boolean(
       state.draft &&
       !state.sent &&
+      !state.gone &&
       !state.busy &&
       canReview() &&
       (!state.read || wholeBody(state.draft))
@@ -502,6 +581,46 @@
 
   function str(value) {
     return typeof value === 'string' && value ? value : undefined;
+  }
+
+  function graphError(message) {
+    if (typeof message !== 'string') return undefined;
+    const match =
+      /Microsoft Graph API(?: scope)? error:\s*(\d{3})\b[\s\S]*? - (\{[\s\S]*\})\s*$/.exec(
+        message.trim()
+      );
+    if (!match) return undefined;
+    try {
+      const body = JSON.parse(match[2]);
+      const err = isObject(body) && isObject(body.error) ? body.error : undefined;
+      return {
+        status: Number(match[1]),
+        code: str(err?.code),
+        message: str(err?.message),
+      };
+    } catch {
+      return { status: Number(match[1]) };
+    }
+  }
+
+  function isNotFound(result, error) {
+    const meta = result?._meta;
+    if (meta?.error_code === 'ErrorItemNotFound' || meta?.http_status === 404) return true;
+    const message = str(error?.message);
+    if (!message) return false;
+    const parsed = graphError(message);
+    if (parsed) return parsed.code === 'ErrorItemNotFound' || parsed.status === 404;
+    return (
+      /\bErrorItemNotFound\b/.test(message) || /Microsoft Graph API error:\s*404\b/.test(message)
+    );
+  }
+
+  function formatError(message) {
+    const parsed = graphError(message);
+    if (parsed?.message) {
+      return parsed.code ? parsed.code + ': ' + parsed.message : parsed.message;
+    }
+    return message;
   }
 
   function sentence(text) {

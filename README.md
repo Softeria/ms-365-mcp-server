@@ -846,7 +846,8 @@ that read it, give it to the model as well.
 - It has no effect with `--toon`, since the views read JSON results.
 - With `--discovery`, only tools published directly with `--eager-tools` show a view. To
   review and send a saved draft, also publish its read, attachment list and Send tools, e.g.
-  `--discovery --eager-tools create-draft-email,get-mail-message,list-mail-attachments,send-draft-message`.
+  `--discovery --eager-tools create-draft-email,get-mail-message,list-mail-attachments,send-draft-message`
+  (add `list-mail-folder-messages` so reopened views can confirm sent messages in Sent Items).
 
 ## CLI Options
 
