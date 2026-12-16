@@ -201,6 +201,9 @@ interface EndpointConfig {
   // Without it Graph 400s a SharePoint list query on a column that has no index (#852)
   honorNonIndexedQueries?: boolean;
   mentionShorthand?: boolean; // Rewrites <at user-id="..."> in the message body into Graph mentions
+  // Infers @odata.type (#microsoft.graph.fileAttachment / itemAttachment / referenceAttachment)
+  // when omitted on polymorphic /attachments POST bodies (#abstract attachment base schema).
+  inferAttachmentODataType?: boolean;
   // MCP Apps view (src/apps/<view>.html and .js) that hosts render for this tool's results
   // under --enable-mcp-apps. tools names the tools the view may call, by role; a role
   // reaches the view only when its tool is registered too.
@@ -3212,6 +3215,25 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /**
+ * Infers Graph's polymorphic attachment `@odata.type` when an MCP client strips or omits it,
+ * preventing `422 Cannot process input of abstract type 'microsoft.graph.attachment'`.
+ */
+export function applyInferredAttachmentODataType(body: unknown): unknown {
+  if (!isPlainObject(body)) return body;
+  if (Object.keys(body).some((k) => k.toLowerCase() === '@odata.type')) return body;
+  if (typeof body.contentBytes === 'string') {
+    return { '@odata.type': '#microsoft.graph.fileAttachment', ...body };
+  }
+  if (isPlainObject(body.item)) {
+    return { '@odata.type': '#microsoft.graph.itemAttachment', ...body };
+  }
+  if (typeof body.sourceUrl === 'string') {
+    return { '@odata.type': '#microsoft.graph.referenceAttachment', ...body };
+  }
+  return body;
+}
+
+/**
  * graph-batch forwards whatever subrequest URLs it is handed, so the user-field allowlist
  * has to be applied to each one rather than to the batch as a whole. Returns the fields
  * kept per subrequest id, which is what the matching subresponses are then projected to.
@@ -3821,6 +3843,10 @@ async function executeGraphTool(
         };
       }
       body = rewritten.body;
+    }
+
+    if (config?.inferAttachmentODataType) {
+      body = applyInferredAttachmentODataType(body);
     }
 
     const skiptokenError = normalizeSkiptokenQueryParam(

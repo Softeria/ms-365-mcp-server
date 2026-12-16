@@ -29,6 +29,13 @@ export function createAndSaveSimplifiedOpenAPI(
     }
   }
 
+  // Strip Microsoft's raw @odata.type metadata from published paths before applying
+  // endpoints.json requestBodySchema overrides so opt-in overrides can explicitly expose
+  // @odata.type when an endpoint uses an abstract base schema (e.g. attachments).
+  if (openApiSpec.paths) {
+    removeODataTypeRecursively(openApiSpec.paths);
+  }
+
   // Two cases handled here:
   //  1. The method is missing entirely (Microsoft never published this operation):
   //     synthesize the whole operation from endpoints.json.
@@ -176,7 +183,6 @@ export function createAndSaveSimplifiedOpenAPI(
   }
 
   if (openApiSpec.paths) {
-    removeODataTypeRecursively(openApiSpec.paths);
     simplifyAnyOfInPaths(openApiSpec.paths);
   }
 
