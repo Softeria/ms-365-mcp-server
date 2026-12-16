@@ -37,6 +37,7 @@
   const shared = (str(config.toolName) || '').startsWith('create-shared-mailbox-');
 
   const els = {
+    heading: document.getElementById('heading'),
     subject: document.getElementById('subject'),
     fields: document.getElementById('fields'),
     body: document.getElementById('body'),
@@ -387,6 +388,7 @@
 
   function render() {
     const draft = state.draft;
+    els.heading.textContent = state.sent ? 'Sent mail' : 'Mail draft';
     els.subject.hidden = !draft;
     els.subject.textContent = draft ? availableSubject(draft) : '';
     els.fields.replaceChildren(...(draft ? fields(draft) : []));

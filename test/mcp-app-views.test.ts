@@ -532,6 +532,7 @@ describe('mail draft view', () => {
         expect(names(host)).toEqual([get, list, get, list, send]);
         expect(graphRequest).toHaveBeenCalledTimes(7);
         expect(graphRequest.mock.calls.at(-1)?.[0]).toBe(path + '/send');
+        expect(el(host, 'heading').textContent).toBe('Sent mail');
         expect(el(host, 'status').textContent).toBe('Sent.');
       } finally {
         await client.close();
@@ -1068,6 +1069,7 @@ describe('mail draft view', () => {
         expect(graphRequest.mock.calls[1]?.[0]).toContain(
           root + '/mailFolders/sentitems/messages?'
         );
+        expect(el(host, 'heading').textContent).toBe('Sent mail');
         expect(el(host, 'status').textContent).toBe('Sent.');
         expect(el(host, 'status').classList.contains('error')).toBe(false);
         expect(el(host, 'body').textContent).toBe(read.body.content);
@@ -1132,6 +1134,7 @@ describe('mail draft view', () => {
         host.answer('tools/call', sentReply);
         await host.flush();
       }
+      expect(el(host, 'heading').textContent).toBe('Mail draft');
       expect(el(host, 'status').textContent).toBe(
         'This draft is no longer in Drafts. It may have been sent or deleted.'
       );
