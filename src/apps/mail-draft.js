@@ -126,9 +126,10 @@
     state.gone = false;
     state.error = undefined;
     try {
-      const result = await call('get', args);
+      let result;
       let current;
       try {
+        result = await call('get', args);
         current = bridge.readToolResult(result, 'Reading the draft failed.');
       } catch (error) {
         if (isNotFound(result, error)) {
@@ -583,7 +584,9 @@
   function graphError(message) {
     if (typeof message !== 'string') return undefined;
     const match =
-      /^Microsoft Graph API(?: scope)? error:\s*(\d{3})\b[\s\S]*? - (\{[\s\S]*\})$/.exec(message);
+      /Microsoft Graph API(?: scope)? error:\s*(\d{3})\b[\s\S]*? - (\{[\s\S]*\})\s*$/.exec(
+        message.trim()
+      );
     if (!match) return undefined;
     try {
       const body = JSON.parse(match[2]);
@@ -606,7 +609,7 @@
     const parsed = graphError(message);
     if (parsed) return parsed.code === 'ErrorItemNotFound' || parsed.status === 404;
     return (
-      /\bErrorItemNotFound\b/.test(message) || /^Microsoft Graph API error:\s*404\b/.test(message)
+      /\bErrorItemNotFound\b/.test(message) || /Microsoft Graph API error:\s*404\b/.test(message)
     );
   }
 

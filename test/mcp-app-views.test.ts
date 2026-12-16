@@ -1201,6 +1201,31 @@ describe('mail draft view', () => {
     expect(el(host, 'send').disabled).toBe(false);
     expect(el(host, 'open').hidden).toBe(false);
   });
+
+  it('handles 404 ErrorItemNotFound even when the host rejects tools/call as a JSON-RPC error', async () => {
+    const internetMessageId = '<rejected-404@example.com>';
+    const page = await servedPage(
+      'mail-draft',
+      'create-draft-email',
+      '^(create-draft-email|get-mail-message|list-mail-attachments|list-mail-folder-messages|send-draft-message)$'
+    );
+    const host = await open(page, { ...draft, internetMessageId }, {}, everything, null);
+    host.fail(
+      'tools/call',
+      'Microsoft Graph API error: 404 Not Found - {"error":{"code":"ErrorItemNotFound","message":"The specified object was not found in the store."}}\n'
+    );
+    await host.flush();
+    expect(host.request('tools/call')!.params.name).toBe('list-mail-folder-messages');
+    host.answer(
+      'tools/call',
+      text({ value: [{ ...read, id: 'AAMkSent=', internetMessageId, isDraft: false }] })
+    );
+    await host.flush();
+    expect(el(host, 'status').textContent).toBe('Sent.');
+    expect(el(host, 'status').classList.contains('error')).toBe(false);
+    expect(el(host, 'send').hidden).toBe(true);
+    expect(el(host, 'open').hidden).toBe(true);
+  });
 });
 
 describe('file browser view', () => {
