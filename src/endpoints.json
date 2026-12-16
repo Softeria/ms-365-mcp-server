@@ -138,6 +138,7 @@
       "tools": {
         "get": "get-shared-mailbox-message",
         "attachments": "list-shared-mailbox-attachments",
+        "sent": "list-shared-mailbox-folder-messages",
         "send": "send-shared-mailbox-draft"
       }
     }
@@ -199,7 +200,7 @@
     "extraQueryParams": {
       "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
-    "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
+    "defaultSelect": "id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
     "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Creates an unsent reply draft in the shared mailbox and preserves thread metadata (conversationId, In-Reply-To, References). Set 'user-id' to the shared mailbox email address (e.g. support@contoso.com). Use send-shared-mailbox-draft to send it. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400.",
@@ -208,6 +209,7 @@
       "tools": {
         "get": "get-shared-mailbox-message",
         "attachments": "list-shared-mailbox-attachments",
+        "sent": "list-shared-mailbox-folder-messages",
         "send": "send-shared-mailbox-draft"
       }
     }
@@ -220,7 +222,7 @@
     "extraQueryParams": {
       "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
-    "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
+    "defaultSelect": "id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
     "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Creates an unsent reply-all draft in the shared mailbox and preserves thread metadata (conversationId, In-Reply-To, References). Set 'user-id' to the shared mailbox email address. Use send-shared-mailbox-draft to send it. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400.",
@@ -229,6 +231,7 @@
       "tools": {
         "get": "get-shared-mailbox-message",
         "attachments": "list-shared-mailbox-attachments",
+        "sent": "list-shared-mailbox-folder-messages",
         "send": "send-shared-mailbox-draft"
       }
     }
@@ -241,7 +244,7 @@
     "extraQueryParams": {
       "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
-    "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
+    "defaultSelect": "id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "workScopes": ["Mail.ReadWrite.Shared"],
     "appScopes": ["Mail.ReadWrite"],
     "llmTip": "Create a forward draft in a shared mailbox without sending. The 'user-id' is the shared mailbox email address. Does not send — use send-shared-mailbox-draft to send afterwards. Useful when the user wants to review before the forward goes out.",
@@ -250,6 +253,7 @@
       "tools": {
         "get": "get-shared-mailbox-message",
         "attachments": "list-shared-mailbox-attachments",
+        "sent": "list-shared-mailbox-folder-messages",
         "send": "send-shared-mailbox-draft"
       }
     }
@@ -353,6 +357,7 @@
       "tools": {
         "get": "get-mail-message",
         "attachments": "list-mail-attachments",
+        "sent": "list-mail-folder-messages",
         "send": "send-draft-message"
       }
     }
@@ -457,7 +462,7 @@
     "extraQueryParams": {
       "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
-    "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
+    "defaultSelect": "id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
     "llmTip": "Create a forward draft (does not send). Useful when user wants to review before sending.",
     "mcpApp": {
@@ -465,6 +470,7 @@
       "tools": {
         "get": "get-mail-message",
         "attachments": "list-mail-attachments",
+        "sent": "list-mail-folder-messages",
         "send": "send-draft-message"
       }
     }
@@ -477,7 +483,7 @@
     "extraQueryParams": {
       "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
-    "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
+    "defaultSelect": "id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
     "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
     "mcpApp": {
@@ -485,6 +491,7 @@
       "tools": {
         "get": "get-mail-message",
         "attachments": "list-mail-attachments",
+        "sent": "list-mail-folder-messages",
         "send": "send-draft-message"
       }
     }
@@ -497,7 +504,7 @@
     "extraQueryParams": {
       "$select": { "type": "string", "description": "Comma-separated fields to return." }
     },
-    "defaultSelect": "id,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
+    "defaultSelect": "id,internetMessageId,webLink,subject,from,toRecipients,ccRecipients,bccRecipients,replyTo,bodyPreview,isDraft,changeKey",
     "scopes": ["Mail.ReadWrite"],
     "llmTip": "Use body.Comment for HTML replies with the original message quoted inline. For example, set body to {\"Comment\":\"<p>Thanks for the update.</p>\"}. Message.body replaces the whole draft body, dropping the quoted history. Specifying both Comment and Message.body returns 400. Signatures are added by the Outlook client only, not via Graph.",
     "mcpApp": {
@@ -505,6 +512,7 @@
       "tools": {
         "get": "get-mail-message",
         "attachments": "list-mail-attachments",
+        "sent": "list-mail-folder-messages",
         "send": "send-draft-message"
       }
     }

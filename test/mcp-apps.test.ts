@@ -135,13 +135,14 @@ describe('MCP Apps', () => {
     const all = await connectTools({
       mcpApps: true,
       enabledTools:
-        '^(create-draft-email|get-mail-message|list-mail-attachments|send-draft-message)$',
+        '^(create-draft-email|get-mail-message|list-mail-attachments|list-mail-folder-messages|send-draft-message)$',
     });
     expect(await servedConfig(all, 'mail-draft', 'create-draft-email')).toEqual({
       toolName: 'create-draft-email',
       tools: {
         get: 'get-mail-message',
         attachments: 'list-mail-attachments',
+        sent: 'list-mail-folder-messages',
         send: 'send-draft-message',
       },
       attachmentInventory: {
@@ -152,6 +153,7 @@ describe('MCP Apps', () => {
     expect(await toolMeta(all, 'send-draft-message')).toBeUndefined();
     expect(await toolMeta(all, 'get-mail-message')).toBeUndefined();
     expect(await toolMeta(all, 'list-mail-attachments')).toBeUndefined();
+    expect(await toolMeta(all, 'list-mail-folder-messages')).toBeUndefined();
 
     const noGet = await connectTools({
       mcpApps: true,
@@ -170,7 +172,7 @@ describe('MCP Apps', () => {
       mcpApps: true,
       orgMode: true,
       enabledTools:
-        '^(create-reply-draft|get-mail-message|list-mail-attachments|send-draft-message|create-shared-mailbox-reply-draft|get-shared-mailbox-message|list-shared-mailbox-attachments|send-shared-mailbox-draft)$',
+        '^(create-reply-draft|get-mail-message|list-mail-attachments|list-mail-folder-messages|send-draft-message|create-shared-mailbox-reply-draft|get-shared-mailbox-message|list-shared-mailbox-attachments|list-shared-mailbox-folder-messages|send-shared-mailbox-draft)$',
     });
     expect((await client.listResources()).resources.map((r) => r.uri).sort()).toEqual(
       [
@@ -181,6 +183,7 @@ describe('MCP Apps', () => {
     expect((await servedConfig(client, 'mail-draft', 'create-reply-draft')).tools).toEqual({
       get: 'get-mail-message',
       attachments: 'list-mail-attachments',
+      sent: 'list-mail-folder-messages',
       send: 'send-draft-message',
     });
     expect(
@@ -188,6 +191,7 @@ describe('MCP Apps', () => {
     ).toEqual({
       get: 'get-shared-mailbox-message',
       attachments: 'list-shared-mailbox-attachments',
+      sent: 'list-shared-mailbox-folder-messages',
       send: 'send-shared-mailbox-draft',
     });
   });
@@ -341,7 +345,7 @@ describe('MCP Apps', () => {
     const client = await connectTools({
       mcpApps: true,
       orgMode: true,
-      enabledTools: `^(${browser}|get-mail-message|send-draft-message|get-shared-mailbox-message|send-shared-mailbox-draft)$`,
+      enabledTools: `^(${browser}|get-mail-message|list-mail-folder-messages|send-draft-message|get-shared-mailbox-message|list-shared-mailbox-folder-messages|send-shared-mailbox-draft)$`,
       multiAccount: true,
       accountNames: ['a@example.com', 'b@example.com'],
     });
@@ -352,11 +356,17 @@ describe('MCP Apps', () => {
       expect.arrayContaining(['driveId', 'driveItemId', 'select', 'top', 'skiptoken', 'account'])
     );
     expect(params('get-mail-message')).toEqual(expect.arrayContaining(['messageId', 'account']));
+    expect(params('list-mail-folder-messages')).toEqual(
+      expect.arrayContaining(['mailFolderId', 'filter', 'select', 'top', 'account'])
+    );
     expect(params('send-draft-message')).toEqual(
       expect.arrayContaining(['messageId', 'confirm', 'account'])
     );
     expect(params('get-shared-mailbox-message')).toEqual(
       expect.arrayContaining(['userId', 'messageId', 'account'])
+    );
+    expect(params('list-shared-mailbox-folder-messages')).toEqual(
+      expect.arrayContaining(['userId', 'mailFolderId', 'filter', 'select', 'top', 'account'])
     );
     expect(params('send-shared-mailbox-draft')).toEqual(
       expect.arrayContaining(['userId', 'messageId', 'confirm', 'account'])
