@@ -25,3 +25,24 @@ export function isDestructiveOperation(
   if (upper === 'POST' && config?.readOnly) return false;
   return true;
 }
+
+/** The server-wide write filters: --read-only and --no-delete. */
+export interface ToolAccess {
+  readOnly?: boolean;
+  noDelete?: boolean;
+}
+
+/**
+ * Whether --read-only and --no-delete leave an endpoint on the tool surface.
+ * --no-delete drops every HTTP DELETE, and $batch since it can carry DELETE subrequests.
+ */
+export function isOperationAllowed(
+  method: string,
+  config: (DestructiveCheckConfig & { pathPattern?: string }) | undefined,
+  access: ToolAccess
+): boolean {
+  const upper = method.toUpperCase();
+  if (access.readOnly && upper !== 'GET' && !(upper === 'POST' && config?.readOnly)) return false;
+  if (access.noDelete && (upper === 'DELETE' || config?.pathPattern === '/$batch')) return false;
+  return true;
+}

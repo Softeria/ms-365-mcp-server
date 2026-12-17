@@ -7,7 +7,7 @@ export type McpInstructionsContext = {
   readOnly: boolean;
   multiAccount: boolean;
   attachmentUrlsEnabled?: boolean;
-  /** A tool filter (--enabled-tools, its file, --preset or --allowed-scopes) is in effect. */
+  /** A tool filter (--enabled-tools, its file, --preset, --allowed-scopes or --no-delete) is in effect. */
   toolsFiltered?: boolean;
 };
 

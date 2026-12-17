@@ -156,7 +156,7 @@ The `--list-permissions` JSON includes:
 
 ### Allowed Scopes
 
-By default, MSAL requests the scopes implied by the enabled tools, and the tool surface is controlled by `--enabled-tools`, `--enabled-tools-file`, `--preset`, `--org-mode`, and `--read-only`.
+By default, MSAL requests the scopes implied by the enabled tools, and the tool surface is controlled by `--enabled-tools`, `--enabled-tools-file`, `--preset`, `--org-mode`, `--read-only`, and `--no-delete`.
 
 Enterprise and headless deployments can narrow the tool surface and the requested scopes with `--allowed-scopes` or `MS365_MCP_ALLOWED_SCOPES`. When configured, the server first computes the normal tool surface, then hides Graph tools whose required scopes are not covered by the allowlist. OAuth metadata and login flows request the effective permissions for the tools that remain enabled.
 
@@ -554,7 +554,7 @@ With these configured, the server will use your custom Azure app instead of the 
 > **Note**: `.env` is read from the directory the server is started in, and the MCP client decides what
 > that is. Only `MS365_MCP_CLIENT_ID`, `MS365_MCP_CLIENT_SECRET`, `MS365_MCP_TENANT_ID` and
 > `MS365_MCP_CLOUD_TYPE` are read from it. Every other variable listed above must be set in your shell
-> or MCP client config - `READ_ONLY`, `ENABLED_TOOLS` and `ENABLED_TOOLS_FILE` included, so a `.env`
+> or MCP client config - `READ_ONLY`, `MS365_MCP_NO_DELETE`, `ENABLED_TOOLS` and `ENABLED_TOOLS_FILE` included, so a `.env`
 > cannot restrict the tools either. Any of them found in a `.env` is ignored with a warning on stderr.
 
 #### 3. Bring Your Own Token (BYOT)
@@ -618,7 +618,7 @@ npx @softeria/ms-365-mcp-server --app-mode --read-only
   Teams reads, presence, places and subscriptions. `/me` tools, Excel, OneNote and sending Teams chat or channel
   messages are not available, because Graph does not support them with application permissions.
 - `--list-permissions --app-mode` lists the application permissions the offered tools use. `--allowed-scopes`,
-  `--enabled-tools`, `--preset` and `--read-only` narrow the surface as usual.
+  `--enabled-tools`, `--preset`, `--read-only` and `--no-delete` narrow the surface as usual.
 - `--verify-login --app-mode` gets a token and shows the app id, tenant and granted roles (Exchange RBAC
   grants do not show up there).
 - The `mail`, `calendar` and `outlook` presets are built from `/me` tools and leave little in app mode; the
@@ -798,7 +798,7 @@ unknown names fail startup, including in HTTP mode. Duplicate names are register
 
 Direct tools use the same schemas, annotations and execution handlers as normal
 mode. They also remain searchable and executable through discovery. Existing
-`--preset`, `--enabled-tools`, `--allowed-scopes`, `--read-only`, organization-mode
+`--preset`, `--enabled-tools`, `--allowed-scopes`, `--read-only`, `--no-delete`, organization-mode
 and transport restrictions apply first: an eager selection cannot enable a
 filtered-out tool or add permissions. Recognized but unavailable tools are
 omitted with a diagnostic logged once per server instance. HTTP still excludes
@@ -875,6 +875,7 @@ When running as an MCP server, the following options can be used:
 ```
 -v                Enable verbose logging
 --read-only       Start server in read-only mode, disabling write operations
+--no-delete       Hide every Graph tool whose method is HTTP DELETE, plus graph-batch
 --http [port]     Use Streamable HTTP transport instead of stdio (optionally specify port, default: 3000)
                   Starts Express.js server with MCP endpoint at /mcp. Bound to a loopback host
                   (e.g. --http 127.0.0.1:3000 or --http [::1]:3000) with no --public-url, it
@@ -932,11 +933,23 @@ When running as an MCP server, the following options can be used:
 
 The account tools (`login`, `logout`, `verify-login`, `list-accounts`, `select-account`, `remove-account`) follow the same filters: `--enabled-tools` applies to them, every `--preset` includes them, and `--read-only` or `MS365_MCP_OAUTH_TOKEN` keeps only `verify-login` and `list-accounts`.
 
+`--no-delete` hides every Graph tool whose method is HTTP DELETE, and `graph-batch`, since a batch can carry DELETE requests. It is not a guarantee against data loss. Other writes stay, so an agent can still move mail into a "to delete" folder, and some of them still remove data, for example:
+
+- `create-mail-rule` and `update-mail-rule` can make a rule that permanently deletes incoming mail
+- `move-mail-message` and `move-shared-mailbox-message` take any well-known folder as the destination, Recoverable Items (`recoverableitemsdeletions`) included
+- `delete-mail-message` moves mail to Deleted Items
+- `delete-chat-message`, `delete-channel-message` and `delete-channel-message-reply` are soft deletes that can be undone
+- `delete-excel-range`, `clear-excel-range` and `cancel-calendar-event` can remove data with a POST
+- `upload-file-content` and the `update-*` tools can overwrite content
+
+Like every filter here, it only narrows the tools. It drops scopes only the hidden tools need, such as `Channel.Delete.All`, but most write scopes, such as `Mail.ReadWrite`, also allow deleting, so the login itself can still delete. It combines with the other filters and with `--discovery`.
+
 `--read-only` keeps `download-bytes-to-file` (stdio, or HTTP with `--http-local-file-tools`), since it only reads from Microsoft 365. It tells clients that it writes files (`readOnlyHint: false`), so they can ask before running it.
 
 Environment variables:
 
 - `READ_ONLY=true|1`: Alternative to --read-only flag
+- `MS365_MCP_NO_DELETE=true|1`: Alternative to --no-delete flag
 - `ENABLED_TOOLS`: Filter tools using a regex pattern (alternative to --enabled-tools flag)
 - `ENABLED_TOOLS_FILE`: Path to a file with one regex per line (alternative to --enabled-tools-file). Blank lines and whole-line `#` comments are dropped, then lines are joined with `|` (same as `ENABLED_TOOLS=line1|line2|…`). Layering (later wins): `--enabled-tools` → `--enabled-tools-file` → `--preset` → `ENABLED_TOOLS` → `ENABLED_TOOLS_FILE`
 - `MS365_MCP_ORG_MODE=true|1`: Enable organization/work mode (alternative to --org-mode flag)

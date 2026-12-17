@@ -72,6 +72,7 @@ async function main(): Promise<void> {
           {
             mode,
             readOnly,
+            ...(args.noDelete && { noDelete: true }),
             filter,
             ...diagnostics,
           },
@@ -88,7 +89,12 @@ async function main(): Promise<void> {
       // The mail/calendar/outlook presets are /me tools, so they can filter app mode down to nothing
       const filter = args.enabledTools ? new RegExp(args.enabledTools, 'i') : undefined;
       if (
-        buildToolsRegistry(Boolean(args.readOnly), 'app', filter, args.allowedScopes).size === 0
+        buildToolsRegistry(
+          { readOnly: args.readOnly, noDelete: args.noDelete },
+          'app',
+          filter,
+          args.allowedScopes
+        ).size === 0
       ) {
         const empty =
           'Warning: no Microsoft Graph tools are left in app mode with these filters. App mode only has the /users/{user-id}, directory, files, sites and Teams tools (see --preset work).';
