@@ -66,6 +66,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
+    delete process.env.MS365_MCP_NO_DELETE;
   });
 
   afterEach(() => {
@@ -84,6 +85,30 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
+  });
+
+  describe('--no-delete', () => {
+    afterEach(() => {
+      delete process.env.MS365_MCP_NO_DELETE;
+    });
+    it('maps commander negation and the env var to noDelete', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ delete: false });
+      const fromFlag = parseArgs();
+      expect(fromFlag.noDelete).toBe(true);
+      expect(fromFlag).not.toHaveProperty('delete');
+
+      commanderMocks.mockCommand.opts.mockReturnValue({ delete: true });
+      expect(parseArgs().noDelete).toBeUndefined();
+
+      for (const value of ['true', '1']) {
+        process.env.MS365_MCP_NO_DELETE = value;
+        commanderMocks.mockCommand.opts.mockReturnValue({ delete: true });
+        expect(parseArgs().noDelete).toBe(true);
+      }
+      process.env.MS365_MCP_NO_DELETE = 'false';
+      commanderMocks.mockCommand.opts.mockReturnValue({ delete: true });
+      expect(parseArgs().noDelete).toBeUndefined();
+    });
   });
 
   describe('eager tool configuration', () => {

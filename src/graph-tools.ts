@@ -48,7 +48,11 @@ import {
   withServedInputSchema,
   type BudgetFitResult,
 } from './lib/body-schema-budget.js';
-import { isDestructiveOperation } from './lib/destructive-ops.js';
+import {
+  isDestructiveOperation,
+  isOperationAllowed,
+  type ToolAccess,
+} from './lib/destructive-ops.js';
 import {
   CONFIRM_PARAM_DESCRIPTION,
   DEFAULT_MAX_PAGES,
@@ -1328,6 +1332,7 @@ function deniedToolPolicyForGraphTool(
 
 function collectDeniedToolPolicies(options: {
   readOnly: boolean;
+  noDelete: boolean;
   scopeMode: ScopeMode;
   enabledToolsRegex?: RegExp;
   allowedScopesValue?: string;
@@ -1342,8 +1347,7 @@ function collectDeniedToolPolicies(options: {
       continue;
     }
 
-    const method = tool.method.toUpperCase();
-    if (options.readOnly && method !== 'GET' && !(method === 'POST' && endpointConfig?.readOnly)) {
+    if (!isOperationAllowed(tool.method, endpointConfig, options)) {
       continue;
     }
 
@@ -4474,6 +4478,8 @@ export interface GraphToolRegistrationOptions {
   /** Receives unavailable eager selections; hosts can deduplicate diagnostics across requests. */
   onUnavailableEagerTool?: (name: string) => void;
   readOnly?: boolean;
+  /** --no-delete: hide every HTTP DELETE tool and graph-batch. */
+  noDelete?: boolean;
   enabledTools?: string;
   orgMode?: boolean;
   appMode?: boolean;
@@ -4755,6 +4761,7 @@ export function registerGraphTools(
 ): number {
   const {
     readOnly = false,
+    noDelete = false,
     enabledTools: enabledToolsPattern,
     orgMode = false,
     appMode = false,
@@ -4785,6 +4792,7 @@ export function registerGraphTools(
   const scopeMode = scopeModeFor({ orgMode, appMode });
   const deniedTools = collectDeniedToolPolicies({
     readOnly,
+    noDelete,
     scopeMode,
     enabledToolsRegex,
     allowedScopesValue,
@@ -4821,16 +4829,10 @@ export function registerGraphTools(
       continue;
     }
 
-    const method = tool.method.toUpperCase();
-    if (readOnly && method !== 'GET') {
-      // Allow POST endpoints that are explicitly marked as readOnly in endpoints.json
-      // (e.g. get-schedule, find-meeting-times which are read-only queries via POST).
-      // PATCH/DELETE are always blocked in read-only mode.
-      if (!(method === 'POST' && endpointConfig?.readOnly)) {
-        logger.info(`Skipping write operation ${tool.alias} in read-only mode`);
-        skippedCount++;
-        continue;
-      }
+    if (!isOperationAllowed(tool.method, endpointConfig, { readOnly, noDelete })) {
+      logger.info(`Skipping ${tool.alias} in ${readOnly ? 'read-only' : 'no-delete'} mode`);
+      skippedCount++;
+      continue;
     }
 
     if (enabledToolsRegex && !enabledToolsRegex.test(tool.alias)) {
@@ -4928,6 +4930,7 @@ export function registerGraphTools(
   const surfaceKey = [
     budgetContext.schemaFingerprint,
     readOnly,
+    noDelete,
     scopeMode,
     enabledToolsPattern ?? '',
     allowedScopesValue ?? '',
@@ -5022,7 +5025,7 @@ function logBudgetSummary(
 }
 
 export function buildToolsRegistry(
-  readOnly: boolean,
+  access: boolean | ToolAccess,
   mode: boolean | ScopeMode,
   enabledToolsRegex?: RegExp,
   allowedScopesValue?: string,
@@ -5033,6 +5036,8 @@ export function buildToolsRegistry(
     { tool: (typeof api.endpoints)[0]; config: EndpointConfig | undefined }
   >();
   const allowedScopes = parseAllowedScopes(allowedScopesValue);
+  // A bare boolean is the read-only flag, as callers passed before --no-delete.
+  const toolAccess: ToolAccess = typeof access === 'boolean' ? { readOnly: access } : access;
 
   for (const tool of allEndpoints) {
     const endpointConfig = endpointsData.find((e) => e.toolName === tool.alias);
@@ -5041,11 +5046,8 @@ export function buildToolsRegistry(
       continue;
     }
 
-    const method = tool.method.toUpperCase();
-    if (readOnly && method !== 'GET') {
-      if (!(method === 'POST' && endpointConfig?.readOnly)) {
-        continue;
-      }
+    if (!isOperationAllowed(tool.method, endpointConfig, toolAccess)) {
+      continue;
     }
 
     if (enabledToolsRegex && !enabledToolsRegex.test(tool.alias)) {
@@ -5185,6 +5187,7 @@ export function registerDiscoveryTools(
 ): void {
   const {
     readOnly = false,
+    noDelete = false,
     enabledTools,
     orgMode = false,
     appMode = false,
@@ -5215,13 +5218,14 @@ export function registerDiscoveryTools(
   const scopeMode = scopeModeFor({ orgMode, appMode });
   const deniedTools = collectDeniedToolPolicies({
     readOnly,
+    noDelete,
     scopeMode,
     enabledToolsRegex,
     allowedScopesValue,
     httpMode,
   });
   const toolsRegistry = buildToolsRegistry(
-    readOnly,
+    { readOnly, noDelete },
     scopeMode,
     enabledToolsRegex,
     allowedScopesValue,

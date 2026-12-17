@@ -408,7 +408,9 @@ class MicrosoftGraphServer {
           readOnly: Boolean(this.options.readOnly),
           multiAccount: this.multiAccount,
           attachmentUrlsEnabled: Boolean(this.options.http && this.options.enableAttachmentUrls),
-          toolsFiltered: Boolean(this.options.enabledTools || this.options.allowedScopes),
+          toolsFiltered: Boolean(
+            this.options.enabledTools || this.options.allowedScopes || this.options.noDelete
+          ),
         }),
         maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
         // The tool set is fixed for the life of a server, so no list ever changes
@@ -434,6 +436,7 @@ class MicrosoftGraphServer {
 
     const registrationOptions = {
       readOnly: this.options.readOnly,
+      noDelete: this.options.noDelete,
       eagerTools: this.options.eagerTools,
       onUnavailableEagerTool: this.reportUnavailableEagerTool,
       enabledTools: this.options.enabledTools,
@@ -586,6 +589,11 @@ class MicrosoftGraphServer {
 
     if (this.options.readOnly) {
       logger.info('Server running in READ-ONLY mode. Write operations are disabled.');
+    }
+    if (this.options.noDelete) {
+      logger.info(
+        'Server running in NO-DELETE mode. HTTP DELETE tools and graph-batch are hidden.'
+      );
     }
 
     if (this.options.strictParams) {
@@ -1089,7 +1097,8 @@ class MicrosoftGraphServer {
               : buildScopesFromEndpoints(
                   this.options.orgMode,
                   this.options.enabledTools,
-                  this.options.readOnly
+                  this.options.readOnly,
+                  this.options.noDelete
                 );
         // Under --obo the client asks only for this app's own scope
         // (<clientId>/access_as_user), so the tool-derived Graph scopes never

@@ -41,8 +41,13 @@ export const UNPREFIXED_SERVER_VARIABLES = [
   'SILENT',
 ];
 
-/** Of those, the ones that restrict which tools the server offers. */
-const RESTRICTING_VARIABLES = ['READ_ONLY', 'ENABLED_TOOLS', 'ENABLED_TOOLS_FILE'];
+/** The variables, prefixed or not, that restrict which tools the server offers. */
+const RESTRICTING_VARIABLES = [
+  'READ_ONLY',
+  'ENABLED_TOOLS',
+  'ENABLED_TOOLS_FILE',
+  'MS365_MCP_NO_DELETE',
+];
 
 /** 'A', 'A and B', 'A, B and C'. */
 function joinNames(names: string[]): string {

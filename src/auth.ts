@@ -2,6 +2,7 @@ import type { AccountInfo, Configuration, ICachePlugin, TokenCacheContext } from
 import { AuthError, PublicClientApplication } from '@azure/msal-node';
 import logger from './logger.js';
 import { describeText } from './lib/log-safe.js';
+import { isOperationAllowed, type ToolAccess } from './lib/destructive-ops.js';
 import { ACCOUNT_ALLOWED_SCOPES_SOURCE, ANY_OTHER_ACCOUNT } from './lib/account-allowed-scopes.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -289,6 +290,7 @@ interface AllowedScopeOptions {
   appMode?: boolean;
   enabledTools?: string;
   readOnly?: boolean;
+  noDelete?: boolean;
   allowedScopes?: string;
   extraScopes?: string;
 }
@@ -482,7 +484,8 @@ function collapseRedundantScopes(scopes: string[]): string[] {
 function buildScopesFromEndpoints(
   includeWorkAccountScopes: boolean = false,
   enabledToolsPattern?: string,
-  readOnly: boolean = false
+  readOnly: boolean = false,
+  noDelete: boolean = false
 ): string[] {
   const scopesSet = new Set<string>();
 
@@ -500,11 +503,8 @@ function buildScopesFromEndpoints(
   }
 
   endpoints.default.forEach((endpoint) => {
-    // Skip write operations in read-only mode
-    if (readOnly && endpoint.method.toUpperCase() !== 'GET') {
-      if (!(endpoint.method.toUpperCase() === 'POST' && endpoint.readOnly)) {
-        return;
-      }
+    if (!isOperationAllowed(endpoint.method, endpoint, { readOnly, noDelete })) {
+      return;
     }
 
     // Skip endpoints that don't match the tool filter
@@ -586,12 +586,10 @@ function endpointMatchesNormalToolSurface(
   endpoint: EndpointConfig,
   includeWorkAccountScopes: boolean | ScopeMode,
   enabledToolsRegex?: RegExp,
-  readOnly: boolean = false
+  access: ToolAccess = {}
 ): boolean {
-  if (readOnly && endpoint.method.toUpperCase() !== 'GET') {
-    if (!(endpoint.method.toUpperCase() === 'POST' && endpoint.readOnly)) {
-      return false;
-    }
+  if (!isOperationAllowed(endpoint.method, endpoint, access)) {
+    return false;
   }
 
   if (enabledToolsRegex && !enabledToolsRegex.test(endpoint.toolName)) {
@@ -623,14 +621,7 @@ function buildAllowedScopeDiagnostics(options: AllowedScopeOptions = {}): ScopeD
   const mode = scopeModeFor(options);
 
   for (const endpoint of endpoints.default) {
-    if (
-      !endpointMatchesNormalToolSurface(
-        endpoint,
-        mode,
-        enabledToolsRegex,
-        Boolean(options.readOnly)
-      )
-    ) {
+    if (!endpointMatchesNormalToolSurface(endpoint, mode, enabledToolsRegex, options)) {
       continue;
     }
 
