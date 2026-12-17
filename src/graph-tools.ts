@@ -783,6 +783,33 @@ function findUserScopedTwinTool(
   return undefined;
 }
 
+const CALENDAR_VIEW_PATH = /^\/(?:me|users\/[^/]+)(?:\/calendars\/[^/]+)?\/calendarView$/i;
+
+/**
+ * Graph's calendarView answers a $filter on subject with 500 ErrorInternalServerError
+ * (System.NullReferenceException) as soon as one event of the window has a null subject;
+ * the same filter passes on a window without such an event. Leading the filter with
+ * `subject ne null` makes it pass; the guard has no effect anywhere else in the filter.
+ * A filter that already compares subject to null is left as written.
+ */
+function guardCalendarViewSubjectFilter(
+  queryParams: Record<string, string>,
+  tool: (typeof allEndpoints)[number]
+): void {
+  const filter = queryParams['$filter']?.trim();
+  if (!filter || tool.method.toUpperCase() !== 'GET' || !CALENDAR_VIEW_PATH.test(tool.path)) {
+    return;
+  }
+  const outsideLiterals = filter.replace(/'(?:[^']|'')*'/g, "''");
+  if (
+    !/\bsubject\b/i.test(outsideLiterals) ||
+    /\bsubject\s+(?:eq|ne)\s+null\b/i.test(outsideLiterals)
+  ) {
+    return;
+  }
+  queryParams['$filter'] = `subject ne null and (${filter})`;
+}
+
 function unknownParametersError(
   toolAlias: string,
   unrecognizedParams: readonly string[],
@@ -3874,6 +3901,7 @@ async function executeGraphTool(
     clampTopQueryParam(queryParams);
     const searchError = normalizeSearchQueryParam(queryParams, tool.path, tool.alias);
     if (searchError) return searchError;
+    guardCalendarViewSubjectFilter(queryParams, tool);
 
     const preferValues: string[] = [];
 
