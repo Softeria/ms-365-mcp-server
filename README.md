@@ -933,7 +933,16 @@ When running as an MCP server, the following options can be used:
 
 The account tools (`login`, `logout`, `verify-login`, `list-accounts`, `select-account`, `remove-account`) follow the same filters: `--enabled-tools` applies to them, every `--preset` includes them, and `--read-only` or `MS365_MCP_OAUTH_TOKEN` keeps only `verify-login` and `list-accounts`.
 
-`--no-delete` hides every Graph tool whose method is HTTP DELETE, and `graph-batch`, since a batch can carry DELETE requests. Other writes stay, so an agent can still move mail into a "to delete" folder. The tools that delete with a POST stay too: `delete-mail-message` (moves mail to Deleted Items), `delete-chat-message`, `delete-channel-message` and `delete-channel-message-reply` (soft deletes that can be undone), `delete-excel-range`, `clear-excel-range` and `cancel-calendar-event`. Like every filter here, it only narrows the tools. It drops scopes only the hidden tools need, such as `Channel.Delete.All`, but most write scopes, such as `Mail.ReadWrite`, also allow deleting, so the login itself can still delete. It combines with the other filters and with `--discovery`.
+`--no-delete` hides every Graph tool whose method is HTTP DELETE, and `graph-batch`, since a batch can carry DELETE requests. It is not a guarantee against data loss. Other writes stay, so an agent can still move mail into a "to delete" folder, and some of them still remove data, for example:
+
+- `create-mail-rule` and `update-mail-rule` can make a rule that permanently deletes incoming mail
+- `move-mail-message` and `move-shared-mailbox-message` take any well-known folder as the destination, Recoverable Items (`recoverableitemsdeletions`) included
+- `delete-mail-message` moves mail to Deleted Items
+- `delete-chat-message`, `delete-channel-message` and `delete-channel-message-reply` are soft deletes that can be undone
+- `delete-excel-range`, `clear-excel-range` and `cancel-calendar-event` can remove data with a POST
+- `upload-file-content` and the `update-*` tools can overwrite content
+
+Like every filter here, it only narrows the tools. It drops scopes only the hidden tools need, such as `Channel.Delete.All`, but most write scopes, such as `Mail.ReadWrite`, also allow deleting, so the login itself can still delete. It combines with the other filters and with `--discovery`.
 
 `--read-only` keeps `download-bytes-to-file` (stdio, or HTTP with `--http-local-file-tools`), since it only reads from Microsoft 365. It tells clients that it writes files (`readOnlyHint: false`), so they can ask before running it.
 

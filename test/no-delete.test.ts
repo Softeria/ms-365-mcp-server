@@ -66,6 +66,10 @@ describe('--no-delete', () => {
     expect(noDelete.has('delete-mail-message')).toBe(true);
     expect(noDelete.has('cancel-calendar-event')).toBe(true);
     expect(noDelete.has('move-mail-message')).toBe(true);
+    // README names these as ways to still remove data
+    for (const name of ['create-mail-rule', 'update-mail-rule', 'move-shared-mailbox-message']) {
+      expect(noDelete.has(name)).toBe(true);
+    }
   });
 
   it('combines with --read-only', () => {

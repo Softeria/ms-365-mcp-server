@@ -41,7 +41,7 @@ program
   .option('--read-only', 'Start server in read-only mode, disabling write operations')
   .option(
     '--no-delete',
-    'Hide every Graph tool whose method is HTTP DELETE, plus graph-batch. Other writes stay, including POST tools that remove data: delete-mail-message (moves mail to Deleted Items), delete-chat-message, delete-channel-message and delete-channel-message-reply (soft delete), delete-excel-range, clear-excel-range and cancel-calendar-event. Only narrows the tools: the login can still delete. Env: MS365_MCP_NO_DELETE.'
+    'Hide every Graph tool whose method is HTTP DELETE, plus graph-batch. Not a guarantee against data loss: other writes stay, and some still remove data, for example delete-mail-message (moves mail to Deleted Items) and mail rules that permanently delete incoming mail (see README). Only narrows the tools: the login can still delete. Env: MS365_MCP_NO_DELETE.'
   )
   .option(
     '--message-signoff-prefix <text>',
