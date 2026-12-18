@@ -696,25 +696,25 @@ class GraphClient {
     );
   }
 
-  private serializeData(data: unknown, outputFormat: 'json' | 'toon'): string {
+  private serializeData(data: unknown, outputFormat: 'json' | 'toon', pretty = false): string {
     if (outputFormat === 'toon') {
       try {
         return toonEncode(data);
       } catch (error) {
         logger.warn(`Failed to encode as TOON, falling back to JSON: ${error}`);
-        return JSON.stringify(data);
+        return JSON.stringify(data, null, pretty ? 2 : undefined);
       }
     }
-    return JSON.stringify(data);
+    return JSON.stringify(data, null, pretty ? 2 : undefined);
   }
 
   /**
    * Encode a value in the configured format (json/toon). The fetchAllPages merge
    * uses this to encode the combined result once, after parsing pages as JSON (#560).
-   * JSON is always compact: indentation only costs the model tokens.
+   * Compact by default like JSON.stringify, so JSON-mode output is byte-identical.
    */
-  serialize(data: unknown): string {
-    return this.serializeData(data, this.outputFormat);
+  serialize(data: unknown, pretty = false): string {
+    return this.serializeData(data, this.outputFormat, pretty);
   }
 
   async graphRequest(endpoint: string, options: GraphRequestOptions = {}): Promise<McpResponse> {
