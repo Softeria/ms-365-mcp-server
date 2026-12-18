@@ -839,9 +839,7 @@ class GraphClient {
       removeODataProps(responseData.data as Record<string, unknown>);
 
       return {
-        content: [
-          { type: 'text', text: this.serializeData(responseData.data, outputFormat, true) },
-        ],
+        content: [{ type: 'text', text: this.serializeData(responseData.data, outputFormat) }],
         _meta: meta,
       };
     }
@@ -880,7 +878,7 @@ class GraphClient {
     removeODataProps(data as Record<string, unknown>);
 
     return {
-      content: [{ type: 'text', text: this.serializeData(data, outputFormat, true) }],
+      content: [{ type: 'text', text: this.serializeData(data, outputFormat) }],
     };
   }
 }
