@@ -292,6 +292,50 @@ describe('Calendar View Tools', () => {
       expect(calledPath).toContain('$top=50');
     });
 
+    describe('$filter on subject', () => {
+      async function sentFilter(toolName: string, filter: string, extra = {}) {
+        const handler = getToolHandler(toolName);
+        await handler({
+          startDateTime: '2024-01-01T00:00:00Z',
+          endDateTime: '2024-01-31T23:59:59Z',
+          filter,
+          ...extra,
+        });
+        const calledPath = (mockGraphClient.graphRequest as ReturnType<typeof vi.fn>).mock
+          .calls[0][0] as string;
+        return new URL(calledPath, 'https://graph.example').searchParams.get('$filter');
+      }
+
+      // Graph answers 500 when an event of the window has a null subject
+      it.each([
+        "contains(subject,'budget')",
+        "startswith(Subject,'budget')",
+        "subject eq 'budget'",
+        "isCancelled eq false and contains(subject,'budget')",
+        "contains(subject,'a') or contains(subject,'b')",
+      ])('should lead %s with subject ne null', async (filter) => {
+        expect(await sentFilter('get-calendar-view', filter)).toBe(
+          `subject ne null and (${filter})`
+        );
+      });
+
+      it('should guard the view of a specific calendar too', async () => {
+        const filter = "contains(subject,'budget')";
+        expect(
+          await sentFilter('get-specific-calendar-view', filter, { calendarId: 'cal-abc-123' })
+        ).toBe(`subject ne null and (${filter})`);
+      });
+
+      it.each([
+        'isCancelled eq false',
+        "categories/any(c:c eq 'subject')",
+        "subject ne null and contains(subject,'budget')",
+        'subject eq null',
+      ])('should send %s as written', async (filter) => {
+        expect(await sentFilter('get-calendar-view', filter)).toBe(filter);
+      });
+    });
+
     it('should call graphRequest with correct path for event instances', async () => {
       const handler = getToolHandler('list-calendar-event-instances');
 
