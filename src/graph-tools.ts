@@ -5430,14 +5430,14 @@ export function registerDiscoveryTools(
       if (entry) {
         const schema = describeToolSchema(entry.tool, entry.config, { multiAccount, accountNames });
         return {
-          content: [{ type: 'text', text: JSON.stringify(schema, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(schema) }],
         };
       }
       const utility = utilityByName.get(tool_name);
       if (utility) {
         const schema = describeUtilityToolSchema(utility, utilityCtx);
         return {
-          content: [{ type: 'text', text: JSON.stringify(schema, null, 2) }],
+          content: [{ type: 'text', text: JSON.stringify(schema) }],
         };
       }
       return {
