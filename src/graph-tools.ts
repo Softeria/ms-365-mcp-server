@@ -72,6 +72,7 @@ import {
   IF_MATCH_PARAM_DESCRIPTION,
 } from './lib/param-descriptions.js';
 import { getDefaultTimezone } from './lib/default-timezone.js';
+import { combineToolFilters, type ToolFilter } from './lib/tool-filter.js';
 import { graphToolOutputSchema, structuredContentFromText } from './lib/output-schema.js';
 import { describePathParam } from './lib/path-params.js';
 import {
@@ -1361,7 +1362,7 @@ function collectDeniedToolPolicies(options: {
   readOnly: boolean;
   noDelete: boolean;
   scopeMode: ScopeMode;
-  enabledToolsRegex?: RegExp;
+  toolFilter?: ToolFilter;
   allowedScopesValue?: string;
   httpMode: boolean;
 }): Map<string, DeniedToolPolicy> {
@@ -1378,7 +1379,7 @@ function collectDeniedToolPolicies(options: {
       continue;
     }
 
-    if (options.enabledToolsRegex && !options.enabledToolsRegex.test(tool.alias)) {
+    if (options.toolFilter && !options.toolFilter.test(tool.alias)) {
       deniedTools.set(
         tool.alias,
         deniedToolPolicyForGraphTool(tool, endpointConfig, 'tool_allowlist')
@@ -1403,7 +1404,7 @@ function collectDeniedToolPolicies(options: {
 
   for (const utility of UTILITY_TOOLS) {
     if (!isUtilityToolAvailable(utility, options)) continue;
-    if (options.enabledToolsRegex && !options.enabledToolsRegex.test(utility.name)) {
+    if (options.toolFilter && !options.toolFilter.test(utility.name)) {
       deniedTools.set(utility.name, {
         toolName: utility.name,
         reason: 'tool_allowlist',
@@ -4509,6 +4510,7 @@ export interface GraphToolRegistrationOptions {
   /** --no-delete: hide every HTTP DELETE tool and graph-batch. */
   noDelete?: boolean;
   enabledTools?: string;
+  disabledTools?: string;
   orgMode?: boolean;
   appMode?: boolean;
   authManager?: AuthManager;
@@ -4811,6 +4813,7 @@ export function registerGraphTools(
       logger.error(`Invalid tool filter regex pattern: ${enabledToolsPattern}. Ignoring filter.`);
     }
   }
+  const toolFilter = combineToolFilters(enabledToolsRegex, options.disabledTools);
 
   let registeredCount = 0;
   let skippedCount = 0;
@@ -4822,7 +4825,7 @@ export function registerGraphTools(
     readOnly,
     noDelete,
     scopeMode,
-    enabledToolsRegex,
+    toolFilter,
     allowedScopesValue,
     httpMode,
   });
@@ -4863,7 +4866,7 @@ export function registerGraphTools(
       continue;
     }
 
-    if (enabledToolsRegex && !enabledToolsRegex.test(tool.alias)) {
+    if (toolFilter && !toolFilter.test(tool.alias)) {
       logger.info(`Skipping tool ${tool.alias} - doesn't match filter pattern`);
       skippedCount++;
       continue;
@@ -4935,7 +4938,7 @@ export function registerGraphTools(
   };
   for (const utility of UTILITY_TOOLS) {
     if (!isUtilityToolAvailable(utility, { readOnly, httpMode, scopeMode })) continue;
-    if (enabledToolsRegex && !enabledToolsRegex.test(utility.name)) continue;
+    if (toolFilter && !toolFilter.test(utility.name)) continue;
     try {
       // Utility schemas are small and never pruned, but the connector charges for them
       // like any other tool, so they belong in the total. Measure the strict object that
@@ -4961,6 +4964,7 @@ export function registerGraphTools(
     noDelete,
     scopeMode,
     enabledToolsPattern ?? '',
+    options.disabledTools ?? '',
     allowedScopesValue ?? '',
     httpMode,
   ].join('|');
@@ -5055,7 +5059,7 @@ function logBudgetSummary(
 export function buildToolsRegistry(
   access: boolean | ToolAccess,
   mode: boolean | ScopeMode,
-  enabledToolsRegex?: RegExp,
+  toolFilter?: ToolFilter,
   allowedScopesValue?: string,
   disabledByAllowedScopes: Array<{ toolName: string; missingScopes: string[] }> = []
 ): Map<string, { tool: (typeof api.endpoints)[0]; config: EndpointConfig | undefined }> {
@@ -5078,7 +5082,7 @@ export function buildToolsRegistry(
       continue;
     }
 
-    if (enabledToolsRegex && !enabledToolsRegex.test(tool.alias)) {
+    if (toolFilter && !toolFilter.test(tool.alias)) {
       continue;
     }
 
@@ -5241,6 +5245,7 @@ export function registerDiscoveryTools(
       );
     }
   }
+  const toolFilter = combineToolFilters(enabledToolsRegex, options.disabledTools);
 
   const disabledByAllowedScopes: Array<{ toolName: string; missingScopes: string[] }> = [];
   const scopeMode = scopeModeFor({ orgMode, appMode });
@@ -5248,14 +5253,14 @@ export function registerDiscoveryTools(
     readOnly,
     noDelete,
     scopeMode,
-    enabledToolsRegex,
+    toolFilter,
     allowedScopesValue,
     httpMode,
   });
   const toolsRegistry = buildToolsRegistry(
     { readOnly, noDelete },
     scopeMode,
-    enabledToolsRegex,
+    toolFilter,
     allowedScopesValue,
     disabledByAllowedScopes
   );
@@ -5266,7 +5271,7 @@ export function registerDiscoveryTools(
   }
   const utilityTools = UTILITY_TOOLS.filter((u) => {
     if (!isUtilityToolAvailable(u, { readOnly, httpMode, scopeMode })) return false;
-    if (enabledToolsRegex && !enabledToolsRegex.test(u.name)) return false;
+    if (toolFilter && !toolFilter.test(u.name)) return false;
     return true;
   });
   const utilityCtx: UtilityToolContext = {

@@ -39,6 +39,20 @@ describe('buildScopesFromEndpoints', () => {
     it('returns an empty array when no tools match the pattern', () => {
       expect(buildScopesFromEndpoints(true, 'no-such-tool-xyzzy', false)).toEqual([]);
     });
+
+    it('does not request scopes needed only by excluded tools', () => {
+      const enabledTools = '^(list-mail-messages|send-mail)$';
+      const disabledTools = '^send-mail$';
+      expect(buildScopesFromEndpoints(false, enabledTools, false, false, disabledTools)).toContain(
+        'Mail.Read'
+      );
+      expect(
+        buildScopesFromEndpoints(false, enabledTools, false, false, disabledTools)
+      ).not.toContain('Mail.Send');
+      expect(resolveAuthScopes({ enabledTools, disabledTools })).toEqual(
+        resolveAuthScopes({ enabledTools: '^list-mail-messages$' })
+      );
+    });
   });
 
   describe('orgMode flag', () => {

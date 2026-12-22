@@ -16,6 +16,7 @@ import { dumpError, getActiveResources } from './crash-logging.js';
 import { version } from './version.js';
 import { APP_MODE_WARNING, assertAppModeOptions } from './app-mode.js';
 import { buildToolsRegistry } from './graph-tools.js';
+import { combineToolFilters } from './lib/tool-filter.js';
 
 // Global crash handlers. Without these, an unhandled rejection from a dependency
 // (MSAL HTTP, keytar native, fetch in node) kills the stdio process silently
@@ -74,6 +75,7 @@ async function main(): Promise<void> {
             readOnly,
             ...(args.noDelete && { noDelete: true }),
             filter,
+            ...(args.disabledTools && { disabledFilter: args.disabledTools }),
             ...diagnostics,
           },
           null,
@@ -92,7 +94,7 @@ async function main(): Promise<void> {
         buildToolsRegistry(
           { readOnly: args.readOnly, noDelete: args.noDelete },
           'app',
-          filter,
+          combineToolFilters(filter, args.disabledTools),
           args.allowedScopes
         ).size === 0
       ) {

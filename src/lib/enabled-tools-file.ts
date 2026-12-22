@@ -1,8 +1,7 @@
 import { readFileSync } from 'node:fs';
 
 /**
- * Parse an enabled-tools filter file into the same string `--enabled-tools`
- * would take: whole-line `#` comments and blank lines dropped, then joined
+ * Parse a tool filter file: whole-line `#` comments and blank lines dropped, then joined
  * with `|`.
  */
 export function parseEnabledToolsFileContent(content: string): string {
@@ -19,12 +18,20 @@ export function parseEnabledToolsFileContent(content: string): string {
  * Throws if the file is missing or unreadable.
  */
 export function readEnabledToolsFromFile(filePath: string): string {
+  return readToolFilterFromFile(filePath, 'enabled');
+}
+
+export function readDisabledToolsFromFile(filePath: string): string {
+  return readToolFilterFromFile(filePath, 'disabled');
+}
+
+function readToolFilterFromFile(filePath: string, kind: 'enabled' | 'disabled'): string {
   let content: string;
   try {
     content = readFileSync(filePath, 'utf8');
   } catch (error) {
     throw new Error(
-      `could not read enabled tools file ${JSON.stringify(filePath)}: ${(error as Error).message}`
+      `could not read ${kind} tools file ${JSON.stringify(filePath)}: ${(error as Error).message}`
     );
   }
   return parseEnabledToolsFileContent(content);

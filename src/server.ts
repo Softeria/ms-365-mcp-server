@@ -409,7 +409,10 @@ class MicrosoftGraphServer {
           multiAccount: this.multiAccount,
           attachmentUrlsEnabled: Boolean(this.options.http && this.options.enableAttachmentUrls),
           toolsFiltered: Boolean(
-            this.options.enabledTools || this.options.allowedScopes || this.options.noDelete
+            this.options.enabledTools ||
+            this.options.disabledTools ||
+            this.options.allowedScopes ||
+            this.options.noDelete
           ),
         }),
         maxToolInputElements: MAX_TOOL_INPUT_ELEMENTS,
@@ -427,6 +430,7 @@ class MicrosoftGraphServer {
     if (shouldRegisterAuthTools) {
       registerAuthTools(server, this.authManager, {
         enabledTools: this.options.enabledTools,
+        disabledTools: this.options.disabledTools,
         // With MS365_MCP_OAUTH_TOKEN the token comes from outside, so there is
         // nothing to log in to or switch between. verify-login still checks the
         // token, and list-accounts says cached accounts can't be used (#512).
@@ -440,6 +444,7 @@ class MicrosoftGraphServer {
       eagerTools: this.options.eagerTools,
       onUnavailableEagerTool: this.reportUnavailableEagerTool,
       enabledTools: this.options.enabledTools,
+      disabledTools: this.options.disabledTools,
       orgMode: this.options.orgMode,
       appMode: this.options.appMode,
       authManager: this.authManager,
@@ -1098,7 +1103,8 @@ class MicrosoftGraphServer {
                   this.options.orgMode,
                   this.options.enabledTools,
                   this.options.readOnly,
-                  this.options.noDelete
+                  this.options.noDelete,
+                  this.options.disabledTools
                 );
         // Under --obo the client asks only for this app's own scope
         // (<clientId>/access_as_user), so the tool-derived Graph scopes never

@@ -66,6 +66,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
+    delete process.env.DISABLED_TOOLS_FILE;
     delete process.env.MS365_MCP_NO_DELETE;
   });
 
@@ -85,6 +86,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
+    delete process.env.DISABLED_TOOLS_FILE;
   });
 
   describe('--no-delete', () => {
@@ -759,7 +761,7 @@ describe('CLI Module', () => {
     });
   });
 
-  describe('--enabled-tools-file', () => {
+  describe('tool filter files', () => {
     const allows = (tools: string | undefined, name: string) => new RegExp(tools!, 'i').test(name);
 
     function writeToolsFile(contents: string): string {
@@ -851,6 +853,52 @@ describe('CLI Module', () => {
       parseArgs();
       expect(console.error).toHaveBeenCalledWith(
         expect.stringContaining('invalid --enabled-tools regex pattern')
+      );
+      expect(process.exit).toHaveBeenCalledWith(1);
+    });
+
+    it('loads an independent exclusion file, including when an inclusion preset is set', () => {
+      const path = writeToolsFile('# Exclusions\n^send-mail$\n\n^delete-mail-folder$\n');
+      commanderMocks.mockCommand.opts.mockReturnValue({ disabledToolsFile: path, preset: 'mail' });
+      const { enabledTools, disabledTools } = parseArgs();
+      expect(allows(enabledTools, 'send-mail')).toBe(true);
+      expect(disabledTools).toBe('^send-mail$|^delete-mail-folder$');
+      expect(new RegExp(disabledTools!, 'i').test('SEND-MAIL')).toBe(true);
+    });
+
+    it('uses DISABLED_TOOLS_FILE in preference to the CLI exclusion file', () => {
+      process.env.DISABLED_TOOLS_FILE = writeToolsFile('^send-mail$\n');
+      process.env.ENABLED_TOOLS = 'mail';
+      commanderMocks.mockCommand.opts.mockReturnValue({
+        disabledToolsFile: writeToolsFile('^delete-mail-message$\n'),
+      });
+      const { enabledTools, disabledTools } = parseArgs();
+      expect(enabledTools).toBe('mail');
+      expect(disabledTools).toBe('^send-mail$');
+    });
+
+    it('treats a comment-only exclusion file as empty', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({
+        disabledToolsFile: writeToolsFile('# Nothing excluded\n\n'),
+      });
+      expect(parseArgs().disabledTools).toBe('');
+    });
+
+    it('refuses a missing or invalid exclusion file', () => {
+      commanderMocks.mockCommand.opts.mockReturnValue({ disabledToolsFile: '/no/such/tools.txt' });
+      parseArgs();
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining('could not read disabled tools file')
+      );
+      expect(process.exit).toHaveBeenCalledWith(1);
+
+      vi.clearAllMocks();
+      commanderMocks.mockCommand.opts.mockReturnValue({
+        disabledToolsFile: writeToolsFile('[invalid'),
+      });
+      parseArgs();
+      expect(console.error).toHaveBeenCalledWith(
+        expect.stringContaining('invalid --disabled-tools-file regex pattern')
       );
       expect(process.exit).toHaveBeenCalledWith(1);
     });
