@@ -1,6 +1,12 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { z } from 'zod';
 import type { GraphClient } from '../src/graph-client.js';
-import { buildToolsRegistry, registerGraphTools, UTILITY_TOOLS } from '../src/graph-tools.js';
+import {
+  buildToolsRegistry,
+  registerDiscoveryTools,
+  registerGraphTools,
+  UTILITY_TOOLS,
+} from '../src/graph-tools.js';
 import { describeToolSchema } from '../src/lib/tool-schema.js';
 
 vi.mock('../src/logger.js', () => ({
@@ -43,8 +49,10 @@ describe('per-tool behavior on the real tool surface', () => {
   function registered(name: string) {
     const call = server.registerTool.mock.calls.find((c: unknown[]) => c[0] === name);
     expect(call, `tool ${name} should be registered`).toBeDefined();
+    const { inputSchema } = call![1] as { inputSchema: z.ZodObject };
     return {
-      shape: (call![1] as { inputSchema: { shape: Record<string, unknown> } }).inputSchema.shape,
+      inputSchema,
+      shape: inputSchema.shape as Record<string, unknown>,
       handler: call![call!.length - 1] as ToolHandler,
     };
   }
@@ -80,11 +88,14 @@ describe('per-tool behavior on the real tool surface', () => {
   const DELTA_TOKEN_TOOLS = [
     'get-drive-delta',
     'get-sharepoint-sites-delta',
+    'list-calendar-events-delta',
+    'list-calendar-view-delta',
+    'list-mail-folder-messages-delta',
     'list-sharepoint-site-list-items-delta',
     'list-todo-task-lists-delta',
   ];
 
-  it('offers the delta token param on exactly the delta tools that page with token=', () => {
+  it('offers the delta token param on exactly the delta tools', () => {
     const withToken = server.registerTool.mock.calls
       .filter(
         (c: unknown[]) => 'token' in (c[1] as { inputSchema: { shape: object } }).inputSchema.shape
@@ -114,12 +125,80 @@ describe('per-tool behavior on the real tool surface', () => {
     expect(path).toContain('/sites/s1/lists/l1/items/delta()?token=tok1');
   });
 
-  it('resumes list-todo-task-lists-delta from a Graph deltaLink with $deltatoken', async () => {
-    await registered('list-todo-task-lists-delta').handler({
-      token: 'https://graph.microsoft.com/v1.0/me/todo/lists/delta?$deltatoken=todo-state-1',
+  // Links as Graph returns them (#907)
+  describe.each([
+    [
+      'list-mail-folder-messages-delta',
+      { mailFolderId: 'inbox' },
+      "/me/mailFolders('inbox')/messages/delta",
+    ],
+    ['list-calendar-view-delta', {}, '/me/calendarView/delta'],
+    ['list-calendar-events-delta', {}, '/me/events/delta'],
+    ['list-todo-task-lists-delta', {}, '/me/todo/lists/delta()'],
+  ] as Array<[string, Record<string, string>, string]>)('%s', (name, pathArgs, linkPath) => {
+    const link = `https://graph.microsoft.com/v1.0${linkPath}?$deltatoken=st-1_a.b`;
+
+    it.each([
+      ['the whole deltaLink', link],
+      ['the bare token', 'st-1_a.b'],
+    ])('resumes from %s alone, without the dates of the first sync', async (_label, token) => {
+      const { inputSchema, handler } = registered(name);
+      await handler(inputSchema.parse({ ...pathArgs, token }));
+      const [path] = vi.mocked(graphClient.graphRequest).mock.calls[0];
+      expect(path.split('?')[1]).toBe('$deltatoken=st-1_a.b');
     });
-    const [path] = vi.mocked(graphClient.graphRequest).mock.calls[0];
-    expect(path).toContain('/me/todo/lists/delta()?$deltatoken=todo-state-1');
+
+    it('needs no more than that in discovery mode either', async () => {
+      const { tool, config } = buildToolsRegistry(false, true).get(name)!;
+      const required = describeToolSchema(tool, config).parameters.filter((p) => p.required);
+      expect(required.map((p) => p.name)).toEqual(Object.keys(pathArgs));
+
+      registerDiscoveryTools(server, graphClient, { orgMode: true });
+      const { handler } = registered('execute-tool');
+      await handler({ tool_name: name, parameters: { ...pathArgs, token: link } });
+      const [path] = vi.mocked(graphClient.graphRequest).mock.calls[0];
+      expect(path.split('?')[1]).toBe('$deltatoken=st-1_a.b');
+    });
+
+    it('refuses latest, which Graph answers with a full sync', async () => {
+      const result = await registered(name).handler({ ...pathArgs, token: 'latest' });
+      expect(JSON.parse(result.content[0].text).error).toBe('invalid_delta_token');
+      expect(graphClient.graphRequest).not.toHaveBeenCalled();
+    });
+
+    it('has the skiptoken its token error sends a next-page link to', () => {
+      expect(Object.keys(registered(name).shape)).toContain('skiptoken');
+    });
+
+    it('answers $deltatoken, the name in the link, with the name it goes by here', async () => {
+      const result = await registered(name).handler({ ...pathArgs, $deltatoken: 'st-1_a.b' });
+      const payload = JSON.parse(result.content[0].text);
+      expect(payload.error).toBe('invalid_query_parameter');
+      expect(payload.supported).toContain('token');
+    });
+  });
+
+  it('sets the page size of list-mail-folder-messages-delta without $top', async () => {
+    await registered('list-mail-folder-messages-delta').handler({ mailFolderId: 'inbox', top: 5 });
+    await registered('get-drive-delta').handler({ driveId: 'd1', driveItemId: 'i1', top: 5 });
+    const [mail, drive] = vi.mocked(graphClient.graphRequest).mock.calls;
+    expect(mail[0]).not.toContain('$top');
+    expect(mail[1]?.headers?.Prefer).toContain('odata.maxpagesize=5');
+    // On OneDrive $top is a page size already
+    expect(drive[0]).toContain('$top=5');
+    expect(drive[1]?.headers?.Prefer ?? '').not.toContain('maxpagesize');
+  });
+
+  it.each([
+    ['search', '"invoice"'],
+    ['skip', 5],
+    ['count', true],
+  ])('refuses %s on the mail delta tool, where Graph ignores it', async (param, value) => {
+    const { shape, handler } = registered('list-mail-folder-messages-delta');
+    expect(Object.keys(shape)).not.toContain(param);
+    const result = await handler({ mailFolderId: 'inbox', [param]: value });
+    expect(JSON.parse(result.content[0].text).error).toBe('invalid_query_parameter');
+    expect(graphClient.graphRequest).not.toHaveBeenCalled();
   });
 
   it.each([
@@ -264,7 +343,7 @@ describe('per-tool behavior on the real tool surface', () => {
     const viewDelta = registered('list-calendar-view-delta').handler;
     const result = await viewDelta({ select: 'id' });
     const { supported } = JSON.parse(result.content[0].text);
-    expect(supported).toEqual(['startDateTime', 'endDateTime', '$skiptoken']);
+    expect(supported).toEqual(['startDateTime', 'endDateTime', '$skiptoken', 'token']);
 
     // The names exactly as the hint gave them must reach Graph
     await viewDelta({

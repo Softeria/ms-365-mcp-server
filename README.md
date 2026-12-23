@@ -776,9 +776,10 @@ Bounded collection reads with `fetchAllPages: true` retain an outstanding `@odat
 when a page/item cap stops the merge; `_meta.result_has_more` then remains true. Exhausted
 collections have neither a next link nor more results. Where a tool advertises `skiptoken`,
 pass back the returned link containing `$skip` or `$skiptoken` and retain the original
-query/selection to continue without restarting. That parameter cannot replay drive/sites
-delta links carrying `token=`; those links are still returned, but manual resume through
-`skiptoken` is unsupported. The item cap is page-granular, not a byte or token budget.
+query/selection to continue without restarting. Delta tools take `@odata.deltaLink` back in
+their own `token` parameter, to return only what changed since. Drive/sites delta links
+carrying `token=` go there too, not in `skiptoken`. The item cap is page-granular, not a byte
+or token budget.
 
 ### Hybrid discovery with direct tools
 
