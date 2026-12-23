@@ -220,7 +220,9 @@ export const fetchDocument: DocumentFetcher = (url) =>
       {
         agent: false,
         lookup: publicOnlyLookup,
-        headers: { accept: 'application/json' },
+        // Some hosts answer 403 without a User-Agent (kiro.dev, #912). No version in it:
+        // whoever calls /authorize picks the host.
+        headers: { accept: 'application/json', 'user-agent': 'ms-365-mcp-server' },
         timeout: CIMD_TIMEOUT_MS,
       },
       (res) => {
@@ -295,8 +297,21 @@ export function validateClientMetadata(raw: unknown, clientId: string): ClientMe
   ) {
     throw new ClientMetadataError('client metadata is missing redirect_uris');
   }
-  // We only issue tokens to public clients (token_endpoint_auth_methods_supported: none).
-  if (doc.token_endpoint_auth_method !== undefined && doc.token_endpoint_auth_method !== 'none') {
+  // We only issue tokens to public clients, so the client has to support none. Its plural
+  // list decides when there is one, whatever the singular field names: ChatGPT lists none but
+  // has private_key_jwt there (#913). With neither field, the method is none.
+  // https://datatracker.ietf.org/doc/draft-ietf-oauth-client-id-metadata-document/ section 5
+  const methods = doc.token_endpoint_auth_methods_supported;
+  if (methods !== undefined) {
+    if (!Array.isArray(methods) || !methods.includes('none')) {
+      throw new ClientMetadataError(
+        'client metadata token_endpoint_auth_methods_supported must be an array with none'
+      );
+    }
+  } else if (
+    doc.token_endpoint_auth_method !== undefined &&
+    doc.token_endpoint_auth_method !== 'none'
+  ) {
     throw new ClientMetadataError('client metadata token_endpoint_auth_method must be none');
   }
   return {

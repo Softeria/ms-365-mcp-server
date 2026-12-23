@@ -35,6 +35,16 @@ const CLAUDE_CODE_DOC = {
   token_endpoint_auth_method: 'none',
 };
 
+// As published 2026-12-23, without the fields we ignore
+const CHATGPT = 'https://chatgpt.com/oauth/client.json';
+const CHATGPT_DOC = {
+  client_id: CHATGPT,
+  client_name: 'ChatGPT',
+  redirect_uris: ['https://chatgpt.com/connector_platform_oauth_redirect'],
+  token_endpoint_auth_method: 'private_key_jwt',
+  token_endpoint_auth_methods_supported: ['none', 'private_key_jwt'],
+};
+
 const ok = (doc: unknown, cacheControl?: string): FetchedDocument => ({
   status: 200,
   body: JSON.stringify(doc),
@@ -171,6 +181,24 @@ describe('fetchDocument', () => {
     }
   );
 
+  it('sends a User-Agent, without the version (#912)', async () => {
+    const get = vi.spyOn(https, 'get').mockImplementation((() => {
+      throw new Error('not sent');
+    }) as never);
+    try {
+      await expect(fetchDocument(new URL('https://example.com/c.json'))).rejects.toThrow(
+        'not sent'
+      );
+      const options = get.mock.calls[0][1] as https.RequestOptions;
+      expect(options.headers).toEqual({
+        accept: 'application/json',
+        'user-agent': 'ms-365-mcp-server',
+      });
+    } finally {
+      vi.restoreAllMocks();
+    }
+  });
+
   it('rejects a document over the size cap even when the whole body arrives in one read', async () => {
     // Valid JSON first, then padding past the cap, all in a single write: 'end'
     // fires after the destroy, and must not hand back the valid prefix.
@@ -233,6 +261,23 @@ describe('validateClientMetadata', () => {
   });
 
   it.each([
+    ['private_key_jwt', ['none', 'private_key_jwt']],
+    ['private_key_jwt', ['private_key_jwt', 'none']],
+    [undefined, ['none']],
+    [undefined, undefined],
+  ])('accepts a client that can use none (singular %s, plural %j)', (singular, plural) => {
+    // Through JSON, so an undefined field is missing as in a real document
+    const doc = JSON.parse(
+      JSON.stringify({
+        ...CLAUDE_CODE_DOC,
+        token_endpoint_auth_method: singular,
+        token_endpoint_auth_methods_supported: plural,
+      })
+    );
+    expect(validateClientMetadata(doc, CLAUDE_CODE).client_name).toBe('Claude Code');
+  });
+
+  it.each([
     ['not an object', [], /JSON object/],
     ['client_id mismatch', { ...CLAUDE_CODE_DOC, client_id: 'https://evil.example/c' }, /match/],
     ['no client_name', { ...CLAUDE_CODE_DOC, client_name: undefined }, /client_name/],
@@ -242,6 +287,26 @@ describe('validateClientMetadata', () => {
       'confidential client',
       { ...CLAUDE_CODE_DOC, token_endpoint_auth_method: 'private_key_jwt' },
       /none/,
+    ],
+    [
+      'only confidential methods, whatever the singular field says',
+      { ...CLAUDE_CODE_DOC, token_endpoint_auth_methods_supported: ['private_key_jwt'] },
+      /array with none/,
+    ],
+    [
+      'an empty list of methods',
+      { ...CLAUDE_CODE_DOC, token_endpoint_auth_methods_supported: [] },
+      /array with none/,
+    ],
+    [
+      'a list of methods that is not a list',
+      { ...CLAUDE_CODE_DOC, token_endpoint_auth_methods_supported: 'none' },
+      /array with none/,
+    ],
+    [
+      'null for the list of methods',
+      { ...CLAUDE_CODE_DOC, token_endpoint_auth_methods_supported: null },
+      /array with none/,
     ],
   ])('rejects %s', (_name, doc, message) => {
     expect(() => validateClientMetadata(doc, CLAUDE_CODE)).toThrow(message);
@@ -476,6 +541,15 @@ describe('checkAuthorizeClient', () => {
       ok: true,
       clientName: 'Claude Code',
     });
+  });
+
+  it('accepts ChatGPT, whose document prefers private_key_jwt but lists none (#913)', async () => {
+    const result = await checkAuthorizeClient({
+      clientId: CHATGPT,
+      redirectUri: CHATGPT_DOC.redirect_uris[0],
+      resolver: new ClientMetadataResolver({ fetcher: async () => ok(CHATGPT_DOC) }),
+    });
+    expect(result).toEqual({ ok: true, clientName: 'ChatGPT' });
   });
 
   it('rejects a CIMD client asking for a redirect URI its document does not list', async () => {
