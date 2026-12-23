@@ -223,6 +223,28 @@ describe('Issue #664: client_secret on a public-client redirect_uri', () => {
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
+  it('does not retry an AADSTS90023 about something else', async () => {
+    // 90023 is Entra's generic invalid_request: the secret stays unless the
+    // message says it was the problem.
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(
+        400,
+        JSON.stringify({
+          error: 'invalid_request',
+          error_description: "AADSTS90023: The authentication service request isn't valid.",
+          error_codes: [90023],
+        })
+      )
+    );
+    global.fetch = fetchMock;
+
+    await expect(refreshAccessToken('rt', 'client-id', 'the-secret')).rejects.toMatchObject({
+      name: 'OAuthUpstreamError',
+      body: { error_codes: [90023] },
+    });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
   it('retries only once when the retry is also rejected', async () => {
     const fetchMock = vi.fn().mockResolvedValue(jsonResponse(401, PUBLIC_CLIENT_REJECTION));
     global.fetch = fetchMock;
