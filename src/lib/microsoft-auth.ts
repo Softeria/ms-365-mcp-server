@@ -1,6 +1,7 @@
 import { Request, Response, NextFunction } from 'express';
 import logger from '../logger.js';
 import { describeText, summarizeError } from './log-safe.js';
+import type { RequestContext } from '../request-context.js';
 import { getCloudEndpoints, type CloudType } from '../cloud-config.js';
 
 /**
@@ -452,6 +453,28 @@ export function credentialCheckMessage(c: ClientCredentialCheck, tenantId: strin
     default:
       return `Startup self-test inconclusive: ${c.detail ?? 'unexpected answer'}; the credentials were not judged.`;
   }
+}
+
+export function challengeRejectedToken(
+  req: Request,
+  res: Response,
+  context: RequestContext,
+  publicUrl?: string | null
+): void {
+  const writeHead = res.writeHead.bind(res) as (status: number, ...rest: unknown[]) => Response;
+  res.writeHead = ((status: number, ...rest: unknown[]) => {
+    if (!context.tokenRejected || context.graphAccepted) return writeHead(status, ...rest);
+    res.setHeader(
+      'WWW-Authenticate',
+      buildWwwAuthenticate(
+        req,
+        'invalid_token',
+        'The access token was rejected by Microsoft Graph',
+        publicUrl
+      )
+    );
+    return writeHead(401, ...rest);
+  }) as Response['writeHead'];
 }
 
 /**

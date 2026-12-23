@@ -43,6 +43,7 @@ import {
   exchangeCodeForToken,
   microsoftBearerTokenAuthMiddleware,
   buildWwwAuthenticate,
+  challengeRejectedToken,
   OAuthUpstreamError,
   refreshAccessToken,
   toOAuthErrorResponse,
@@ -1386,7 +1387,11 @@ class MicrosoftGraphServer {
                   return;
                 }
               }
-              await requestContext.run({ accessToken }, handler);
+              const context = { accessToken };
+              if (!this.oboClient && !Array.isArray(req.body)) {
+                challengeRejectedToken(req, res, context, publicBase);
+              }
+              await requestContext.run(context, handler);
             } else {
               await handler();
             }
