@@ -100,7 +100,8 @@ export function queryParameterSchema(
       if (config?.maxTop !== undefined) schema = source.and(z.number().max(config.maxTop));
       break;
   }
-  if (providerSchema.isOptional()) schema = schema.optional();
+  // A delta token holds the dates of its sync, so a delta tool cannot require them again
+  if (providerSchema.isOptional() || config?.deltaToken) schema = schema.optional();
   const description = getODataParamDescription(bareName, config);
   return description ? schema.describe(description) : schema;
 }

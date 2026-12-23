@@ -43,7 +43,7 @@ interface Endpoint {
   fixedBody?: Record<string, unknown>;
   bodyParams?: Record<string, BodyParam>;
   descriptionOverride?: string;
-  deltaToken?: boolean;
+  deltaToken?: boolean | string;
   plainSearch?: boolean;
   honorNonIndexedQueries?: boolean;
 }
@@ -609,10 +609,14 @@ describe('endpoints.json validation', () => {
       }
     });
 
-    it('puts deltaToken only on GET delta() tools', () => {
-      for (const e of endpoints.filter((x) => x.deltaToken)) {
-        expect(e.method, `${e.toolName} deltaToken`).toBe('get');
-        expect(e.pathPattern, `${e.toolName} deltaToken`).toMatch(/\/delta\(\)$/);
+    // Without it a delta tool hands out a deltaLink that nothing takes back (#907)
+    it('puts deltaToken on every GET delta() tool and nowhere else', () => {
+      const isDelta = (e: Endpoint) => e.method === 'get' && /\/delta\(\)$/.test(e.pathPattern);
+      for (const e of endpoints.filter((x) => isDelta(x) || x.deltaToken !== undefined)) {
+        expect(isDelta(e), `${e.toolName} has deltaToken but is no GET delta() tool`).toBe(true);
+        // Only OneDrive and SharePoint resume with token=. The rest of Graph ignores it
+        const usesToken = /^\/(me\/)?(drives?|sites|shares)\//.test(e.pathPattern);
+        expect(e.deltaToken, `${e.toolName} deltaToken`).toBe(usesToken ? true : '$deltatoken');
       }
     });
 

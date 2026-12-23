@@ -1684,7 +1684,7 @@
     "presets": ["personal", "tasks"],
     "scopes": ["Tasks.ReadWrite"],
     "queryParams": ["select", "skiptoken"],
-    "deltaToken": true
+    "deltaToken": "$deltatoken"
   },
   {
     "pathPattern": "/me/todo/lists/{todoTaskList-id}/tasks",
@@ -3353,10 +3353,11 @@
     "pathPattern": "/me/events/delta()",
     "method": "get",
     "toolName": "list-calendar-events-delta",
-    "descriptionOverride": "Incremental sync of events in the signed-in user's mailbox, not a calendarView. startDateTime sets the earliest event start to include. Each event has only id, type, start and end; use get-calendar-event for the rest. For a time-bounded view with expanded recurring instances, use list-calendar-view-delta instead.",
+    "descriptionOverride": "Incremental sync of events in the signed-in user's mailbox, not a calendarView. startDateTime sets the earliest event start to include; a new sync without it returns every event. Each event has only id, type, start and end; use get-calendar-event for the rest. For a time-bounded view with expanded recurring instances, use list-calendar-view-delta instead.",
     "presets": ["calendar", "outlook", "personal"],
     "scopes": ["Calendars.Read"],
-    "queryParams": ["startDateTime", "skiptoken"]
+    "queryParams": ["startDateTime", "skiptoken"],
+    "deltaToken": "$deltatoken"
   },
   {
     "pathPattern": "/me/calendarView/delta()",
@@ -3366,7 +3367,8 @@
     "scopes": ["Calendars.Read"],
     "supportsTimezone": true,
     "queryParams": ["startDateTime", "endDateTime", "skiptoken"],
-    "llmTip": "Incremental sync of events within a time window. Required query params on first call: startDateTime, endDateTime (ISO 8601). Returns events in the window plus @odata.deltaLink; subsequent calls with that link return only changes. Expands recurring events to individual occurrences (unlike list-calendar-events-delta which returns the series master). Use this for calendar UIs showing a week/month view."
+    "deltaToken": "$deltatoken",
+    "llmTip": "Incremental sync of events between startDateTime and endDateTime (ISO 8601). A new sync needs both dates, resuming with token needs neither. Expands recurring events to individual occurrences (unlike list-calendar-events-delta which returns the series master). Use this for calendar UIs showing a week/month view."
   },
   {
     "pathPattern": "/groups",
@@ -3588,7 +3590,9 @@
     "toolName": "list-mail-folder-messages-delta",
     "presets": ["mail", "outlook", "personal"],
     "scopes": ["Mail.Read"],
-    "llmTip": "Incremental sync of messages within a mail folder. Graph only supports delta scoped to a folder — use mailFolder-id = 'inbox' for the well-known inbox, or another folder id from list-mail-folders. First call returns all messages plus @odata.deltaLink; subsequent calls with that link return only changes (created/updated/deleted). @odata.nextLink paginates within a single delta window. Deltas expire after ~30 days of inactivity — start over if the server returns 410. Prefer this over full re-list for polling."
+    "queryParams": ["changeType", "select", "filter", "orderby", "expand", "top", "skiptoken"],
+    "deltaToken": "$deltatoken",
+    "llmTip": "Incremental sync of one mail folder: mailFolderId 'inbox', or an id from list-mail-folders. The first sync returns every message, and only its last page has the @odata.deltaLink to pass as token next time. To follow only newer mail, set filter to receivedDateTime ge {time} on that first sync; later changes to older mail are then left out too. Deltas expire after ~30 days of inactivity: start over if the server returns 410. Prefer this over full re-list for polling."
   },
   {
     "pathPattern": "/me/outlook/masterCategories",

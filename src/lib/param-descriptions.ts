@@ -16,11 +16,18 @@
 import logger from '../logger.js';
 import { getDefaultTimezone } from './default-timezone.js';
 
+/**
+ * The query parameter Graph resumes a delta tool with. true is token=, which SharePoint and
+ * OneDrive page with too. Outlook and To Do take $deltatoken= and page with $skiptoken=.
+ */
+export type DeltaTokenConfig = boolean | '$deltatoken';
+
 /** The query contract fields of an endpoints.json entry. */
 export interface QueryParamConfig {
   queryParams?: readonly string[];
   maxTop?: number;
   defaultSelect?: string;
+  deltaToken?: DeltaTokenConfig;
 }
 
 /** False when the endpoint's `queryParams` leaves out `bareName` (bare, lowercase). */
@@ -157,10 +164,13 @@ export function isSkiptokenApplicable(
   return false;
 }
 
-// Delta tools whose Graph links page with token= rather than $skiptoken (deltaToken in
-// endpoints.json). normalizeDeltaTokenParam in graph-tools.ts reads the token out of a link.
-export const DELTA_TOKEN_PARAM_DESCRIPTION =
-  'Delta state to resume from: the @odata.deltaLink from the last sync to get only the changes since then, the @odata.nextLink for the next page, or latest to skip existing items and get a deltaLink for changes from now. Omit to enumerate everything.';
+// normalizeDeltaTokenParam in graph-tools.ts reads the token out of a link.
+export function getDeltaTokenParamDescription(deltaToken: DeltaTokenConfig): string {
+  if (deltaToken === '$deltatoken') {
+    return 'The @odata.deltaLink from the last sync, to get only what changed since. The dates and filters of that sync still apply, so leave them out. Omit to start a new sync.';
+  }
+  return 'Delta state to resume from: the @odata.deltaLink from the last sync to get only the changes since then, the @odata.nextLink for the next page, or latest to skip existing items and get a deltaLink for changes from now. Omit to enumerate everything.';
+}
 
 export const COUNT_PARAM_DESCRIPTION =
   'Set true to enable advanced query mode (ConsistencyLevel: eventual). Required for complex $filter on flag/flagStatus or contains(). The response then includes @odata.count, the total for the filtered collection, which can exceed the items returned when fetchAllPages hits its page/item cap.';

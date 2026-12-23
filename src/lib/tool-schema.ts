@@ -18,7 +18,7 @@ import {
   getAcceptParamDescription,
   IF_MATCH_PARAM_DESCRIPTION,
   MEMBER_NAME_PARAM_DESCRIPTION,
-  DELTA_TOKEN_PARAM_DESCRIPTION,
+  getDeltaTokenParamDescription,
   type QueryParamConfig,
 } from './param-descriptions.js';
 
@@ -37,7 +37,6 @@ export interface ToolSchemaConfig extends DestructiveCheckConfig, QueryParamConf
   acceptType?: string;
   supportsIfMatch?: boolean;
   nameFilter?: boolean;
-  deltaToken?: boolean;
   bodyParams?: Record<string, BodyParamConfig>;
 }
 
@@ -230,13 +229,13 @@ export function describeToolSchema(
     });
   }
 
-  // Mirrors registerGraphTools: delta tools that page with token= get `token`.
+  // Mirrors registerGraphTools: delta tools get `token`.
   if (config?.deltaToken) {
     const synthetic = {
       name: 'token',
       in: 'Query' as const,
       required: false,
-      description: DELTA_TOKEN_PARAM_DESCRIPTION,
+      description: getDeltaTokenParamDescription(config.deltaToken),
       schema: { type: 'string' },
     };
     const existing = params.findIndex((p) => p.name === 'token');

@@ -1844,6 +1844,218 @@ describe('graph-tools', () => {
     });
   });
 
+  // ---- 2a3. $deltatoken delta paging (#907) ----
+  // Checked live on Outlook and To Do: Graph ignores token= there and takes latest for a first
+  // call, so both answer 200 with everything
+  describe('delta token on a $deltatoken tool', () => {
+    const DELTA = "https://graph.microsoft.com/v1.0/me/mailFolders('inbox')/messages/delta";
+    const mailDelta = () =>
+      makeEndpoint({
+        alias: 'mail-delta',
+        path: '/me/mailFolders/:mailFolderId/messages/delta()',
+        parameters: [
+          { name: 'select', wireName: '$select', type: 'Query', schema: z.string().optional() },
+          { name: 'filter', wireName: '$filter', type: 'Query', schema: z.string().optional() },
+          { name: 'top', wireName: '$top', type: 'Query', schema: z.number().optional() },
+        ],
+      });
+
+    const register = async () => {
+      mockEndpoints.push(mailDelta());
+      mockEndpointsJson = [
+        makeConfig({
+          toolName: 'mail-delta',
+          pathPattern: '/me/mailFolders/{mailFolder-id}/messages/delta()',
+          deltaToken: '$deltatoken',
+        }),
+      ];
+      const graphClient = createMockGraphClient();
+      const server = createMockServer();
+      const { registerGraphTools } = await loadModule();
+      registerGraphTools(server as any, graphClient as any);
+      return { server, graphClient };
+    };
+
+    const callForResult = async (args: Record<string, unknown>) => {
+      const { server, graphClient } = await register();
+      const result = await server.tools
+        .get('mail-delta')!
+        .handler({ mailFolderId: 'inbox', ...args });
+      return { result, graphClient };
+    };
+
+    const callWith = async (args: Record<string, unknown>) => {
+      const { result, graphClient } = await callForResult(args);
+      expect(result.isError).not.toBe(true);
+      return graphClient.graphRequest.mock.calls[0][0] as string;
+    };
+
+    it.each([
+      ['the whole deltaLink', `${DELTA}?$deltatoken=AbC-1_2.xyz`],
+      ['a deltaLink with an encoded $', `${DELTA}?%24deltatoken=AbC-1_2.xyz`],
+      ['a deltaLink with params around the token', `${DELTA}?$top=5&$deltatoken=AbC-1_2.xyz&a=b`],
+      ['a $deltatoken= fragment', '$deltatoken=AbC-1_2.xyz'],
+      ['the bare token', 'AbC-1_2.xyz'],
+      ['a token with spaces around it', '  AbC-1_2.xyz '],
+    ])('sends %s as $deltatoken', async (_label, token) => {
+      expect(await callWith({ token })).toBe(
+        '/me/mailFolders/inbox/messages/delta()?$deltatoken=AbC-1_2.xyz'
+      );
+    });
+
+    it('percent-decodes the token once, so it is not encoded twice', async () => {
+      const path = await callWith({ token: `${DELTA}?$deltatoken=a%2Bb%3D%3D` });
+      expect(path).toContain('$deltatoken=a%2Bb%3D%3D');
+      expect(path).not.toContain('%25');
+    });
+
+    it.each([
+      ['latest', 'latest'],
+      ['Latest', 'Latest'],
+      ['a $deltatoken=latest fragment', '$deltatoken=latest'],
+      ['a nextLink', `${DELTA}?$skiptoken=AbC`],
+      ['a token= link', 'https://graph.microsoft.com/v1.0/me/drive/root/delta?token=AbC'],
+      ['a function-form token= link', "https://graph.microsoft.com/v1.0/me/drive/delta(token='A')"],
+      ['a link with an empty $deltatoken', `${DELTA}?$deltatoken=`],
+      ['a link with a blank $deltatoken', `${DELTA}?$deltatoken=%20`],
+      ['a link with no token', DELTA],
+      ['an encoded latest', '%6Catest'],
+      ['a $skiptoken= fragment', '$skiptoken=AbC'],
+      ['an encoded $skiptoken= fragment', '%24skiptoken=AbC'],
+      ['a token= fragment', 'token=AbC'],
+      ['a token=latest fragment', 'token=latest'],
+      ['a function-form fragment', "delta(token='A')"],
+      ['an empty array, as execute-tool can pass', []],
+      ['an object, as execute-tool can pass', { deltatoken: 'AbC' }],
+    ])('refuses %s instead of starting a full sync', async (_label, token) => {
+      const { result, graphClient } = await callForResult({ token });
+      expect(result.isError).toBe(true);
+      const payload = JSON.parse(result.content[0].text);
+      expect(payload.error).toBe('invalid_delta_token');
+      expect(payload.message).toContain('skiptoken');
+      expect(graphClient.graphRequest).not.toHaveBeenCalled();
+    });
+
+    it('keeps a bare token that ends in =', async () => {
+      expect(await callWith({ token: 'AbC==' })).toContain('$deltatoken=AbC%3D%3D');
+    });
+
+    it.each(['', '   '])('starts a new sync when blank (%j)', async (token) => {
+      expect(await callWith({ token })).toBe('/me/mailFolders/inbox/messages/delta()');
+    });
+
+    it('lets skiptoken win, since Graph refuses a request with both', async () => {
+      // The skiptoken description says to keep the other arguments, so page two of a resumed
+      // sync still has token
+      const path = await callWith({
+        token: `${DELTA}?$deltatoken=old`,
+        skiptoken: `${DELTA}?$skiptoken=page2`,
+      });
+      expect(path).toContain('$skiptoken=page2');
+      expect(path).not.toContain('deltatoken');
+    });
+
+    it('sends the other arguments along with the token', async () => {
+      const path = await callWith({ token: 'AbC', select: 'id' });
+      expect(path).toContain('$select=id');
+      expect(path).toContain('$deltatoken=AbC');
+    });
+
+    it('points a deltaLink passed as skiptoken at token, not at a full read', async () => {
+      const { result, graphClient } = await callForResult({
+        skiptoken: `${DELTA}?$deltatoken=AbC`,
+      });
+      const payload = JSON.parse(result.content[0].text);
+      expect(payload.error).toBe('invalid_skiptoken');
+      expect(payload.message).toContain('pass that link as token');
+      expect(payload.message).not.toContain('fetchAllPages');
+      expect(graphClient.graphRequest).not.toHaveBeenCalled();
+    });
+
+    it.each([DELTA, `${DELTA}?$skiptoken=`, `${DELTA}?$top=5`])(
+      'does not send the caller to token with a link that has none (%s)',
+      async (skiptoken) => {
+        const { result } = await callForResult({ skiptoken });
+        const payload = JSON.parse(result.content[0].text);
+        expect(payload.error).toBe('invalid_skiptoken');
+        expect(payload.message).not.toContain('pass that link as token');
+        expect(payload.message).toContain('Remove skiptoken');
+      }
+    );
+
+    // Checked live on mail: with $top=25 Graph sends 25 of 97 messages and then the deltaLink,
+    // and the other 72 never come. With odata.maxpagesize=50 all 97 come, 50 to a page
+    describe('top', () => {
+      const prefer = async (args: Record<string, unknown>) => {
+        const { graphClient } = await callForResult(args);
+        const [path, options] = graphClient.graphRequest.mock.calls[0];
+        return { path, prefer: options.headers.Prefer as string };
+      };
+
+      it('sets the page size, since $top would end the sync there', async () => {
+        const sent = await prefer({ top: 5, filter: 'receivedDateTime ge 2027-01-01' });
+        expect(sent.path).not.toContain('top');
+        expect(sent.path).toContain('$filter=');
+        expect(sent.prefer).toContain('odata.maxpagesize=5');
+      });
+
+      it('does so when resuming too', async () => {
+        const sent = await prefer({ top: 5, token: 'AbC' });
+        expect(sent.path).toBe('/me/mailFolders/inbox/messages/delta()?$deltatoken=AbC');
+        expect(sent.prefer).toContain('odata.maxpagesize=5');
+      });
+
+      it('stays within MS365_MCP_MAX_TOP', async () => {
+        vi.stubEnv('MS365_MCP_MAX_TOP', '3');
+        try {
+          expect((await prefer({ top: 5 })).prefer).toContain('odata.maxpagesize=3');
+        } finally {
+          vi.unstubAllEnvs();
+        }
+      });
+
+      it('asks for no page size without it', async () => {
+        expect((await prefer({})).prefer ?? '').not.toContain('maxpagesize');
+      });
+    });
+
+    it('resumes over several pages and hands on the new deltaLink', async () => {
+      const { server, graphClient } = await register();
+      const page = (body: unknown) => ({ content: [{ type: 'text', text: JSON.stringify(body) }] });
+      graphClient.graphRequest
+        .mockResolvedValueOnce(
+          page({ value: [{ id: '1' }], '@odata.nextLink': `${DELTA}?$skiptoken=page2` })
+        )
+        .mockResolvedValueOnce(
+          page({ value: [{ id: '2' }], '@odata.deltaLink': `${DELTA}?$deltatoken=new` })
+        );
+      const result = await server.tools.get('mail-delta')!.handler({
+        mailFolderId: 'inbox',
+        token: `${DELTA}?$deltatoken=old`,
+        fetchAllPages: true,
+      });
+      const body = JSON.parse(result.content[0].text);
+      expect(body.value.map((m: { id: string }) => m.id)).toEqual(['1', '2']);
+      expect(body['@odata.deltaLink']).toBe(`${DELTA}?$deltatoken=new`);
+      const paths = graphClient.graphRequest.mock.calls.map((c: unknown[]) => c[0] as string);
+      expect(paths[0]).toContain('$deltatoken=old');
+      expect(paths[1]).toContain('$skiptoken=page2');
+      expect(paths[1]).not.toContain('deltatoken');
+    });
+
+    it('does not offer latest, in registration or in discovery', async () => {
+      const { server } = await register();
+      const registered = (server.tools.get('mail-delta')!.schema.token as z.ZodTypeAny).description;
+      const { describeToolSchema } = await import('../lib/tool-schema.js');
+      const discovered = describeToolSchema(mailDelta() as any, {
+        deltaToken: '$deltatoken',
+      }).parameters.find((p) => p.name === 'token')?.description;
+      expect(registered).toContain('@odata.deltaLink');
+      expect(registered).not.toContain('latest');
+      expect(discovered).toBe(registered);
+    });
+  });
+
   // ---- 2. fetchAllPages pagination ----
   describe('fetchAllPages pagination', () => {
     it('should follow @odata.nextLink and combine results', async () => {
