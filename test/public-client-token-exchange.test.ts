@@ -98,6 +98,13 @@ const PUBLIC_CLIENT_REJECTION = JSON.stringify({
   correlation_id: 'corr-700025',
 });
 
+// Entra's other answer to the same mistake (issue #921).
+const PUBLIC_CLIENT_REJECTION_90023 = JSON.stringify({
+  error: 'invalid_request',
+  error_description: "AADSTS90023: Public clients can't send a client secret.",
+  error_codes: [90023],
+});
+
 function jsonResponse(status: number, body: string): Response {
   return {
     ok: status >= 200 && status < 300,
@@ -180,6 +187,23 @@ describe('Issue #664: client_secret on a public-client redirect_uri', () => {
     expect(second.get('refresh_token')).toBe('rt');
   });
 
+  it.each([
+    ['code exchange', () => exchangeCodeForToken('code', 'http://localhost/cb', 'id', 'secret')],
+    ['refresh', () => refreshAccessToken('rt', 'id', 'secret')],
+  ])('retries the %s without client_secret on AADSTS90023', async (_name, run) => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(400, PUBLIC_CLIENT_REJECTION_90023))
+      .mockResolvedValueOnce(jsonResponse(200, JSON.stringify(TOKEN_RESPONSE)));
+    global.fetch = fetchMock;
+
+    await expect(run()).resolves.toEqual(TOKEN_RESPONSE);
+
+    const [first, second] = sentParams(fetchMock);
+    expect(first.get('client_secret')).toBe('secret');
+    expect(second.has('client_secret')).toBe(false);
+  });
+
   it('does not retry other upstream errors', async () => {
     const fetchMock = vi.fn().mockResolvedValue(
       jsonResponse(
@@ -196,6 +220,28 @@ describe('Issue #664: client_secret on a public-client redirect_uri', () => {
     await expect(
       exchangeCodeForToken('code', 'http://localhost/cb', 'client-id', 'the-secret')
     ).rejects.toMatchObject({ name: 'OAuthUpstreamError', body: { error_codes: [70008] } });
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry an AADSTS90023 about something else', async () => {
+    // 90023 is Entra's generic invalid_request: the secret stays unless the
+    // message says it was the problem.
+    const fetchMock = vi.fn().mockResolvedValue(
+      jsonResponse(
+        400,
+        JSON.stringify({
+          error: 'invalid_request',
+          error_description: "AADSTS90023: The authentication service request isn't valid.",
+          error_codes: [90023],
+        })
+      )
+    );
+    global.fetch = fetchMock;
+
+    await expect(refreshAccessToken('rt', 'client-id', 'the-secret')).rejects.toMatchObject({
+      name: 'OAuthUpstreamError',
+      body: { error_codes: [90023] },
+    });
     expect(fetchMock).toHaveBeenCalledTimes(1);
   });
 
