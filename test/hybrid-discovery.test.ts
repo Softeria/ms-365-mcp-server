@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GraphClient } from '../src/graph-client.js';
 import { registerDiscoveryTools, registerGraphTools } from '../src/graph-tools.js';
 import type { GraphToolRegistrationOptions } from '../src/graph-tools.js';
+import { applyToolExclusions } from '../src/lib/enabled-tools-file.js';
 
 vi.mock('../src/logger.js', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 const clients: Client[] = [];
@@ -97,6 +98,80 @@ describe('hybrid discovery', () => {
     expect(denied.isError).toBe(true);
     expect(graphRequest).not.toHaveBeenCalled();
   });
+
+  it.each(['normal', 'discovery', 'hybrid'])(
+    'excludes matching Graph and utility tools from %s discovery and execution',
+    async (mode) => {
+      const { client, graphRequest } = await connect(
+        {
+          orgMode: true,
+          httpMode: true,
+          enabledTools: applyToolExclusions(filter, '^SEND-mail$\n^download-bytes$'),
+          eagerTools:
+            mode === 'hybrid' ? ['send-mail', 'download-bytes', 'list-mail-messages'] : [],
+        },
+        mode !== 'normal'
+      );
+      const excluded = ['send-mail', 'download-bytes'];
+      const names = (await client.listTools()).tools.map((tool) => tool.name);
+      for (const name of excluded) {
+        expect(names).not.toContain(name);
+        expect((await client.callTool({ name, arguments: {} })).isError).toBe(true);
+      }
+
+      if (mode !== 'normal') {
+        const search = await client.callTool({ name: 'search-tools', arguments: { limit: 50 } });
+        const content = search.content as { text: string }[];
+        const result = JSON.parse(content[0].text) as { tools: { name: string }[] };
+        const found = result.tools.map((tool) => tool.name);
+        expect(found).toContain('list-mail-messages');
+        for (const name of excluded) {
+          expect(found).not.toContain(name);
+          expect(
+            (await client.callTool({ name: 'get-tool-schema', arguments: { tool_name: name } }))
+              .isError
+          ).toBe(true);
+          expect(
+            (
+              await client.callTool({
+                name: 'execute-tool',
+                arguments: { tool_name: name, parameters: { body: {}, confirm: true } },
+              })
+            ).isError
+          ).toBe(true);
+        }
+      }
+      expect(graphRequest).not.toHaveBeenCalled();
+
+      const allowed =
+        mode === 'discovery'
+          ? await client.callTool({
+              name: 'execute-tool',
+              arguments: { tool_name: 'list-mail-messages', parameters: { top: 1 } },
+            })
+          : await client.callTool({ name: 'list-mail-messages', arguments: { top: 1 } });
+      expect(allowed.isError).not.toBe(true);
+      expect(graphRequest).toHaveBeenCalledTimes(1);
+    }
+  );
+
+  it('supports exclusions without an inclusion filter', async () => {
+    const { client, graphRequest } = await connect({
+      enabledTools: applyToolExclusions(undefined, '^send-mail$'),
+    });
+    const schema = await client.callTool({
+      name: 'get-tool-schema',
+      arguments: { tool_name: 'list-mail-messages' },
+    });
+    expect(schema.isError).not.toBe(true);
+    const denied = await client.callTool({
+      name: 'execute-tool',
+      arguments: { tool_name: 'send-mail', parameters: { body: {}, confirm: true } },
+    });
+    expect(denied.isError).toBe(true);
+    expect(graphRequest).not.toHaveBeenCalled();
+  });
+
   it('cannot restore scope-denied or HTTP-local tools', async () => {
     const { client } = await connect({
       orgMode: true,

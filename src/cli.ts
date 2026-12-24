@@ -2,7 +2,7 @@ import { Command, Option } from 'commander';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { readEnabledToolsFromFile } from './lib/enabled-tools-file.js';
+import { readExcludeToolsFromFile, readEnabledToolsFromFile } from './lib/enabled-tools-file.js';
 import {
   ACCOUNT_ALLOWED_SCOPES_ENV,
   parseAccountAllowedScopes,
@@ -79,6 +79,10 @@ program
   .option(
     '--enabled-tools-file <path>',
     'Filter tools using a file with one regex per line (same semantics as --enabled-tools; blank lines and whole-line # comments ignored). Overrides --enabled-tools; overridden by --preset. Equivalent env var: ENABLED_TOOLS_FILE.'
+  )
+  .option(
+    '--exclude-tools-file <path>',
+    'Exclude tools matching a file with one regex per line (blank lines and whole-line # comments ignored). Each pattern must match at least one known tool. Applied after inclusion filters and presets. Equivalent env var: EXCLUDE_TOOLS_FILE.'
   )
   .option(
     '--allowed-scopes <scopes>',
@@ -218,6 +222,7 @@ export interface CommandOptions {
   attachmentHost?: string;
   enabledTools?: string;
   enabledToolsFile?: string;
+  excludeToolsFile?: string;
   allowedScopes?: string;
   accountAllowedScopes?: string;
   userFields?: string;
@@ -500,6 +505,17 @@ export function parseArgs(): CommandOptions {
       process.exit(1);
     }
   }
+  // Collapse the exclusions into the final inclusion filter used by every consumer.
+  const excludeToolsFile = process.env.EXCLUDE_TOOLS_FILE || options.excludeToolsFile;
+  if (typeof excludeToolsFile === 'string') {
+    try {
+      options.enabledTools = readExcludeToolsFromFile(excludeToolsFile, options.enabledTools);
+    } catch (error) {
+      console.error(`Error: ${(error as Error).message}`);
+      process.exit(1);
+    }
+  }
+  delete options.excludeToolsFile;
 
   if (process.env.MS365_MCP_ORG_MODE === 'true' || process.env.MS365_MCP_ORG_MODE === '1') {
     options.orgMode = true;

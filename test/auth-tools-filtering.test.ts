@@ -1,7 +1,9 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type AuthManager from '../src/auth.js';
+import type { CommandOptions } from '../src/cli.js';
 import { registerAuthTools } from '../src/auth-tools.js';
-import { getCombinedPresetPattern } from '../src/tool-categories.js';
+import { getCombinedPresetPattern, getToolsForPreset } from '../src/tool-categories.js';
+import { applyToolExclusions } from '../src/lib/enabled-tools-file.js';
 import MicrosoftGraphServer from '../src/server.js';
 
 const graphToolMocks = vi.hoisted(() => ({
@@ -35,6 +37,7 @@ function registeredNames(options?: { enabledTools?: string; readOnly?: boolean }
 describe('registerAuthTools filtering', () => {
   it('registers every account tool by default', () => {
     expect(registeredNames()).toEqual(ALL);
+    expect(getToolsForPreset('all')).toEqual(expect.arrayContaining(registeredNames()));
   });
 
   it('applies --enabled-tools like it does to every other tool', () => {
@@ -47,6 +50,12 @@ describe('registerAuthTools filtering', () => {
 
   it('drops the account tools that change state under --read-only', () => {
     expect(registeredNames({ readOnly: true })).toEqual(['verify-login', 'list-accounts']);
+  });
+
+  it('applies exclusions to account tools as well as the inclusion filter', () => {
+    expect(
+      registeredNames({ enabledTools: applyToolExclusions('login|logout', '^login$') })
+    ).toEqual(['logout', 'verify-login']);
   });
 
   it('gives every account tool a readOnlyHint, true only where --read-only keeps it', () => {
@@ -85,9 +94,9 @@ describe('account tools with MS365_MCP_OAUTH_TOKEN', () => {
     vi.unstubAllEnvs();
   });
 
-  function toolNames(): string[] {
+  function toolNames(options: CommandOptions = {}): string[] {
     const authManager = { isOAuthModeEnabled: () => true } as unknown as AuthManager;
-    const server = new MicrosoftGraphServer(authManager, {});
+    const server = new MicrosoftGraphServer(authManager, options);
     Object.assign(server, { graphClient: {}, version: 'test' });
     const mcp = (server as unknown as { createMcpServer: () => unknown }).createMcpServer() as {
       _registeredTools: Record<string, unknown>;
@@ -104,4 +113,21 @@ describe('account tools with MS365_MCP_OAUTH_TOKEN', () => {
     vi.stubEnv('MS365_MCP_OAUTH_TOKEN', undefined);
     expect(toolNames()).toEqual(ALL);
   });
+
+  it.each([false, true])(
+    'passes exclusions to auth and Graph registration (discovery=%s)',
+    (discovery) => {
+      vi.stubEnv('MS365_MCP_OAUTH_TOKEN', undefined);
+      const enabledTools = applyToolExclusions(undefined, '^login$');
+      expect(toolNames({ discovery, enabledTools })).not.toContain('login');
+      const registration = discovery
+        ? graphToolMocks.registerDiscoveryTools
+        : graphToolMocks.registerGraphTools;
+      expect(registration).toHaveBeenLastCalledWith(
+        expect.anything(),
+        expect.anything(),
+        expect.objectContaining({ enabledTools })
+      );
+    }
+  );
 });

@@ -149,6 +149,7 @@ The `--list-permissions` JSON includes:
 - `toolPermissions`: permissions implied by the tool surface before `--allowed-scopes` filtering
 - `effectivePermissions`: permissions implied by the tools that remain enabled after `--allowed-scopes`
 - `permissions`: legacy alias for `effectivePermissions`, kept for compatibility with existing scripts
+- `filter`: the effective tool-name regex, including any file-based exclusions, when configured
 - `allowedScopes`: the configured scope allowlist, when provided
 - `disabledTools`: tools hidden because their required Graph scopes are not covered by `allowedScopes`
 - `missingAllowedScopesForTools`: unique missing scopes across disabled tools
@@ -156,7 +157,7 @@ The `--list-permissions` JSON includes:
 
 ### Allowed Scopes
 
-By default, MSAL requests the scopes implied by the enabled tools, and the tool surface is controlled by `--enabled-tools`, `--enabled-tools-file`, `--preset`, `--org-mode`, `--read-only`, and `--no-delete`.
+By default, MSAL requests the scopes implied by the enabled tools, and the tool surface is controlled by `--enabled-tools`, `--enabled-tools-file`, `--exclude-tools-file`, `--preset`, `--org-mode`, `--read-only`, and `--no-delete`.
 
 Enterprise and headless deployments can narrow the tool surface and the requested scopes with `--allowed-scopes` or `MS365_MCP_ALLOWED_SCOPES`. When configured, the server first computes the normal tool surface, then hides Graph tools whose required scopes are not covered by the allowlist. OAuth metadata and login flows request the effective permissions for the tools that remain enabled.
 
@@ -180,7 +181,27 @@ drive|download-bytes
 npx @softeria/ms-365-mcp-server --org-mode --enabled-tools-file ./tools.txt
 ```
 
-CLI value takes precedence over `MS365_MCP_ALLOWED_SCOPES`; if neither is set, the default tool-derived scope behavior is unchanged. Supplying an empty value fails at startup so deployments do not accidentally fall back to a wider tool surface.
+To exclude tools, use `--exclude-tools-file` / `EXCLUDE_TOOLS_FILE` with one case-insensitive regex per line. Blank lines and whole-line `#` comments are ignored. Exclusions narrow the final inclusion filter or preset, and apply even when `--discovery` or `--eager-tools` is enabled. Excluded Graph, utility, and account tools are unavailable by name, and excluded Graph tools do not contribute to the tool-derived login scopes. For example, to remove folder deletion and all mail-sending tools from the `mail` preset:
+
+```text
+# exclude-tools.txt
+^delete-mail-folder$
+^send-mail$
+^reply-mail-message$
+^reply-all-mail-message$
+^forward-mail-message$
+^send-draft-message$
+```
+
+```bash
+npx @softeria/ms-365-mcp-server --preset mail --exclude-tools-file ./exclude-tools.txt
+```
+
+An empty or comment-only file excludes nothing. Each regex is checked independently against the full catalogue of known tools. An unreadable file, invalid regex, or pattern that matches no tools stops startup. Put comments on their own lines. A non-empty `EXCLUDE_TOOLS_FILE` takes precedence over the CLI exclusion file; an empty environment value is ignored.
+
+The exclusion list controls the MCP tool surface. `graph-batch` can call arbitrary Graph endpoints, and `download-bytes` and `download-bytes-to-file` can read any relative Graph binary path the account has access to, including data whose dedicated read tools are excluded. Exclude these generic tools as needed and configure the account's Graph permissions. New tools introduced in future releases remain available unless they match an exclusion or are filtered by another option. Review exclusions when upgrading.
+
+`--allowed-scopes` takes precedence over `MS365_MCP_ALLOWED_SCOPES`; if neither is set, the default tool-derived scope behavior is unchanged. Supplying an empty value fails at startup so deployments do not accidentally fall back to a wider tool surface.
 
 Scope coverage is hierarchy-aware: for example, `Mail.ReadWrite` covers tools that require `Mail.Read`, and `Files.ReadWrite.All` covers tools that require `Files.Read`.
 
@@ -554,7 +575,7 @@ With these configured, the server will use your custom Azure app instead of the 
 > **Note**: `.env` is read from the directory the server is started in, and the MCP client decides what
 > that is. Only `MS365_MCP_CLIENT_ID`, `MS365_MCP_CLIENT_SECRET`, `MS365_MCP_TENANT_ID` and
 > `MS365_MCP_CLOUD_TYPE` are read from it. Every other variable listed above must be set in your shell
-> or MCP client config - `READ_ONLY`, `MS365_MCP_NO_DELETE`, `ENABLED_TOOLS` and `ENABLED_TOOLS_FILE` included, so a `.env`
+> or MCP client config - `READ_ONLY`, `MS365_MCP_NO_DELETE`, `ENABLED_TOOLS`, `ENABLED_TOOLS_FILE` and `EXCLUDE_TOOLS_FILE` included, so a `.env`
 > cannot restrict the tools either. Any of them found in a `.env` is ignored with a warning on stderr.
 
 #### 3. Bring Your Own Token (BYOT)
@@ -858,7 +879,7 @@ The following options can be used when running ms-365-mcp-server directly from t
 --login           Login using device code flow
 --logout          Log out and clear saved credentials
 --verify-login    Verify login without starting the server
---list-permissions List required Graph API permissions and exit (respects --org-mode, --preset, --enabled-tools, --enabled-tools-file, --allowed-scopes)
+--list-permissions List required Graph API permissions and exit (respects --org-mode, --preset, --enabled-tools, --enabled-tools-file, --exclude-tools-file, --allowed-scopes)
 --org-mode        Enable organization/work mode from start (includes Teams, SharePoint, etc.)
 --work-mode       Alias for --org-mode
 --force-work-scopes Backwards compatibility alias for --org-mode (deprecated)
@@ -914,6 +935,9 @@ When running as an MCP server, the following options can be used:
 --enabled-tools-file <path> Filter tools using a file with one regex per line (same as --enabled-tools;
                   blank lines and whole-line # comments ignored). Overrides --enabled-tools;
                   overridden by --preset. Equivalent env var: ENABLED_TOOLS_FILE
+--exclude-tools-file <path> Exclude tools matching regexes in a file, after inclusion filters and presets.
+                  Blank lines and whole-line # comments ignored. Each regex must match a known tool.
+                  Equivalent env var: EXCLUDE_TOOLS_FILE
 --preset <names>  Use preset tool categories (comma-separated). See "Tool Presets" section above
 --list-presets    List all available presets and exit
 --toon            (experimental) Enable TOON output format for 30-60% token reduction
@@ -953,6 +977,7 @@ Environment variables:
 - `MS365_MCP_NO_DELETE=true|1`: Alternative to --no-delete flag
 - `ENABLED_TOOLS`: Filter tools using a regex pattern (alternative to --enabled-tools flag)
 - `ENABLED_TOOLS_FILE`: Path to a file with one regex per line (alternative to --enabled-tools-file). Blank lines and whole-line `#` comments are dropped, then lines are joined with `|` (same as `ENABLED_TOOLS=line1|line2|…`). Layering (later wins): `--enabled-tools` → `--enabled-tools-file` → `--preset` → `ENABLED_TOOLS` → `ENABLED_TOOLS_FILE`
+- `EXCLUDE_TOOLS_FILE`: Path to a file with one exclusion regex per line (when non-empty, overrides --exclude-tools-file). Exclusions apply after all inclusion filtering.
 - `MS365_MCP_ORG_MODE=true|1`: Enable organization/work mode (alternative to --org-mode flag)
 - `MS365_MCP_FORCE_WORK_SCOPES=true|1`: Backwards compatibility for MS365_MCP_ORG_MODE
 - `MS365_MCP_APP_MODE=true|1`: Enable app mode (alternative to --app-mode flag)

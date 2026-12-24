@@ -6,6 +6,8 @@ import {
   parseAllowedScopes,
   resolveAuthScopes,
 } from '../src/auth.js';
+import { applyToolExclusions } from '../src/lib/enabled-tools-file.js';
+import { getCombinedPresetPattern } from '../src/tool-categories.js';
 
 describe('buildScopesFromEndpoints', () => {
   it('returns a non-empty scope set with default arguments', () => {
@@ -38,6 +40,35 @@ describe('buildScopesFromEndpoints', () => {
 
     it('returns an empty array when no tools match the pattern', () => {
       expect(buildScopesFromEndpoints(true, 'no-such-tool-xyzzy', false)).toEqual([]);
+    });
+
+    it('does not request scopes needed only by excluded tools', () => {
+      const enabledTools = applyToolExclusions('^(list-mail-messages|send-mail)$', '^send-mail$');
+      expect(buildScopesFromEndpoints(false, enabledTools)).toContain('Mail.Read');
+      expect(buildScopesFromEndpoints(false, enabledTools)).not.toContain('Mail.Send');
+      expect(resolveAuthScopes({ enabledTools })).toEqual(
+        resolveAuthScopes({ enabledTools: '^list-mail-messages$' })
+      );
+    });
+
+    it('removes all Mail.Send tools and their permission from the documented mail preset', () => {
+      const sendTools = [
+        'send-mail',
+        'reply-mail-message',
+        'reply-all-mail-message',
+        'forward-mail-message',
+        'send-draft-message',
+      ];
+      const enabledTools = applyToolExclusions(
+        getCombinedPresetPattern(['mail']),
+        ['delete-mail-folder', ...sendTools].map((name) => `^${name}$`).join('\n')
+      );
+      const filter = new RegExp(enabledTools!, 'i');
+      expect(sendTools.every((name) => !filter.test(name))).toBe(true);
+      expect(filter.test('list-mail-messages')).toBe(true);
+      const diagnostics = buildAllowedScopeDiagnostics({ enabledTools });
+      expect(diagnostics.permissions).not.toContain('Mail.Send');
+      expect(diagnostics.disabledTools).toEqual([]);
     });
   });
 

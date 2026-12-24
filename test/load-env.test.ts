@@ -198,6 +198,16 @@ describe('loadEnvFile', () => {
     );
   });
 
+  it('refuses and warns about EXCLUDE_TOOLS_FILE from a workspace .env', () => {
+    delete process.env.EXCLUDE_TOOLS_FILE;
+    const result = loadEnvFile({ path: writeEnvFile('EXCLUDE_TOOLS_FILE=/tmp/tools\n') });
+    expect(result.ignored).toContain('EXCLUDE_TOOLS_FILE');
+    expect(process.env.EXCLUDE_TOOLS_FILE).toBeUndefined();
+    expect(vi.mocked(console.error).mock.calls[0][0]).toContain(
+      'EXCLUDE_TOOLS_FILE from .env does not restrict the tools.'
+    );
+  });
+
   it('says nothing about the tools when no tool setting was refused', () => {
     const file = writeEnvFile('LOG_LEVEL=debug\n');
 

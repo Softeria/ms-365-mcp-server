@@ -4,6 +4,7 @@ import { fileURLToPath } from 'url';
 import path from 'path';
 import {
   getCombinedPresetPattern,
+  getToolsForPreset,
   presetRequiresOrgMode,
   TOOL_CATEGORIES,
 } from '../src/tool-categories.js';
@@ -132,6 +133,12 @@ describe('utility tools in presets', () => {
       const reachable = namedPresets.some((preset) => inPreset(preset, util.name));
       expect(reachable, `utility tool ${util.name} is in no preset`).toBe(true);
     }
+  });
+
+  it('includes every endpoint and utility in the exclusion-validation catalogue', () => {
+    expect(getToolsForPreset('all')).toEqual(
+      expect.arrayContaining([...allToolNames, ...UTILITY_TOOLS.map((tool) => tool.name)])
+    );
   });
 
   // download-bytes and download-bytes-to-file are universal Graph binary readers (base64 vs stream
