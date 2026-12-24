@@ -198,13 +198,13 @@ describe('loadEnvFile', () => {
     );
   });
 
-  it('refuses and warns about DISABLED_TOOLS_FILE from a workspace .env', () => {
-    delete process.env.DISABLED_TOOLS_FILE;
-    const result = loadEnvFile({ path: writeEnvFile('DISABLED_TOOLS_FILE=/tmp/tools\n') });
-    expect(result.ignored).toContain('DISABLED_TOOLS_FILE');
-    expect(process.env.DISABLED_TOOLS_FILE).toBeUndefined();
+  it('refuses and warns about EXCLUDE_TOOLS_FILE from a workspace .env', () => {
+    delete process.env.EXCLUDE_TOOLS_FILE;
+    const result = loadEnvFile({ path: writeEnvFile('EXCLUDE_TOOLS_FILE=/tmp/tools\n') });
+    expect(result.ignored).toContain('EXCLUDE_TOOLS_FILE');
+    expect(process.env.EXCLUDE_TOOLS_FILE).toBeUndefined();
     expect(vi.mocked(console.error).mock.calls[0][0]).toContain(
-      'DISABLED_TOOLS_FILE from .env does not restrict the tools.'
+      'EXCLUDE_TOOLS_FILE from .env does not restrict the tools.'
     );
   });
 

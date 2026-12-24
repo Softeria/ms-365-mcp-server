@@ -135,7 +135,7 @@ for (const [tool, presets] of Object.entries(SCOPED_UTILITY_TOOLS)) {
  * utility-tool rules). Sorted for stable docs and tests. The `all` preset lists
  * every endpoint tool plus every utility that belongs to at least one named preset.
  */
-function getToolsForPreset(preset: string): string[] {
+export function getToolsForPreset(preset: string): string[] {
   if (preset === 'all') {
     const endpointNames = [...new Set(endpointEntries.map((e) => e.toolName))];
     const utilityNames = [

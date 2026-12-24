@@ -3,7 +3,6 @@ import { AuthError, PublicClientApplication } from '@azure/msal-node';
 import logger from './logger.js';
 import { describeText } from './lib/log-safe.js';
 import { isOperationAllowed, type ToolAccess } from './lib/destructive-ops.js';
-import { combineToolFilters, type ToolFilter } from './lib/tool-filter.js';
 import { ACCOUNT_ALLOWED_SCOPES_SOURCE, ANY_OTHER_ACCOUNT } from './lib/account-allowed-scopes.js';
 import { readFileSync } from 'fs';
 import { fileURLToPath } from 'url';
@@ -290,7 +289,6 @@ interface AllowedScopeOptions {
   orgMode?: boolean;
   appMode?: boolean;
   enabledTools?: string;
-  disabledTools?: string;
   readOnly?: boolean;
   noDelete?: boolean;
   allowedScopes?: string;
@@ -487,8 +485,7 @@ function buildScopesFromEndpoints(
   includeWorkAccountScopes: boolean = false,
   enabledToolsPattern?: string,
   readOnly: boolean = false,
-  noDelete: boolean = false,
-  disabledToolsPattern?: string
+  noDelete: boolean = false
 ): string[] {
   const scopesSet = new Set<string>();
 
@@ -504,7 +501,6 @@ function buildScopesFromEndpoints(
       );
     }
   }
-  const toolFilter = combineToolFilters(enabledToolsRegex, disabledToolsPattern);
 
   endpoints.default.forEach((endpoint) => {
     if (!isOperationAllowed(endpoint.method, endpoint, { readOnly, noDelete })) {
@@ -512,7 +508,7 @@ function buildScopesFromEndpoints(
     }
 
     // Skip endpoints that don't match the tool filter
-    if (toolFilter && !toolFilter.test(endpoint.toolName)) {
+    if (enabledToolsRegex && !enabledToolsRegex.test(endpoint.toolName)) {
       return;
     }
 
@@ -589,14 +585,14 @@ function isScopeUsedByTools(allowedScope: string, toolScopes: string[]): boolean
 function endpointMatchesNormalToolSurface(
   endpoint: EndpointConfig,
   includeWorkAccountScopes: boolean | ScopeMode,
-  toolFilter?: ToolFilter,
+  enabledToolsRegex?: RegExp,
   access: ToolAccess = {}
 ): boolean {
   if (!isOperationAllowed(endpoint.method, endpoint, access)) {
     return false;
   }
 
-  if (toolFilter && !toolFilter.test(endpoint.toolName)) {
+  if (enabledToolsRegex && !enabledToolsRegex.test(endpoint.toolName)) {
     return false;
   }
 
@@ -615,7 +611,6 @@ function buildAllowedScopeDiagnostics(options: AllowedScopeOptions = {}): ScopeD
       );
     }
   }
-  const toolFilter = combineToolFilters(enabledToolsRegex, options.disabledTools);
 
   const normalToolScopes = new Set<string>();
   const effectiveToolScopes = new Set<string>();
@@ -626,7 +621,7 @@ function buildAllowedScopeDiagnostics(options: AllowedScopeOptions = {}): ScopeD
   const mode = scopeModeFor(options);
 
   for (const endpoint of endpoints.default) {
-    if (!endpointMatchesNormalToolSurface(endpoint, mode, toolFilter, options)) {
+    if (!endpointMatchesNormalToolSurface(endpoint, mode, enabledToolsRegex, options)) {
       continue;
     }
 

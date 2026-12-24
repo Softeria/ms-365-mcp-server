@@ -4,12 +4,10 @@ import AuthManager from './auth.js';
 import { withServedInputSchema } from './lib/body-schema-budget.js';
 import logger from './logger.js';
 import { getRequestTokens } from './request-context.js';
-import { combineToolFilters } from './lib/tool-filter.js';
 
 export interface AuthToolsOptions {
   /** --enabled-tools regex; applied to the account tools like to every other tool. */
   enabledTools?: string;
-  disabledTools?: string;
   /** --read-only: skip the account tools whose readOnlyHint is not true. */
   readOnly?: boolean;
 }
@@ -27,7 +25,6 @@ export function registerAuthTools(
       // Same as the Graph tools: an invalid pattern is ignored (and logged there).
     }
   }
-  const toolFilter = combineToolFilters(enabledToolsRegex, options.disabledTools);
   // Same gate as the utility tools (#440): --read-only keeps only readOnlyHint: true.
   const register = <Shape extends z.ZodRawShape>(
     name: string,
@@ -35,7 +32,7 @@ export function registerAuthTools(
     cb: ToolCallback<z.ZodObject<Shape>>
   ): void => {
     if (options.readOnly && config.annotations.readOnlyHint !== true) return;
-    if (toolFilter && !toolFilter.test(name)) return;
+    if (enabledToolsRegex && !enabledToolsRegex.test(name)) return;
     mcpServer.registerTool(
       name,
       { ...config, inputSchema: withServedInputSchema(config.inputSchema, name) },

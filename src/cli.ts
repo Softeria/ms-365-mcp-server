@@ -2,7 +2,7 @@ import { Command, Option } from 'commander';
 import { readFileSync } from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
-import { readDisabledToolsFromFile, readEnabledToolsFromFile } from './lib/enabled-tools-file.js';
+import { readExcludeToolsFromFile, readEnabledToolsFromFile } from './lib/enabled-tools-file.js';
 import {
   ACCOUNT_ALLOWED_SCOPES_ENV,
   parseAccountAllowedScopes,
@@ -81,8 +81,8 @@ program
     'Filter tools using a file with one regex per line (same semantics as --enabled-tools; blank lines and whole-line # comments ignored). Overrides --enabled-tools; overridden by --preset. Equivalent env var: ENABLED_TOOLS_FILE.'
   )
   .option(
-    '--disabled-tools-file <path>',
-    'Exclude tools matching a file with one regex per line (blank lines and whole-line # comments ignored). Applied after inclusion filters and presets. Equivalent env var: DISABLED_TOOLS_FILE.'
+    '--exclude-tools-file <path>',
+    'Exclude tools matching a file with one regex per line (blank lines and whole-line # comments ignored). Each pattern must match at least one known tool. Applied after inclusion filters and presets. Equivalent env var: EXCLUDE_TOOLS_FILE.'
   )
   .option(
     '--allowed-scopes <scopes>',
@@ -222,8 +222,7 @@ export interface CommandOptions {
   attachmentHost?: string;
   enabledTools?: string;
   enabledToolsFile?: string;
-  disabledTools?: string;
-  disabledToolsFile?: string;
+  excludeToolsFile?: string;
   allowedScopes?: string;
   accountAllowedScopes?: string;
   userFields?: string;
@@ -381,18 +380,6 @@ export function parseArgs(): CommandOptions {
     }
   }
 
-  // Exclusions always narrow the final inclusion filter, regardless of its source.
-  const disabledToolsFile = process.env.DISABLED_TOOLS_FILE ?? options.disabledToolsFile;
-  if (typeof disabledToolsFile === 'string') {
-    try {
-      options.disabledTools = readDisabledToolsFromFile(disabledToolsFile);
-    } catch (error) {
-      console.error(`Error: ${(error as Error).message}`);
-      process.exit(1);
-    }
-  }
-  delete options.disabledToolsFile;
-
   if (options.allowedScopes === undefined && process.env.MS365_MCP_ALLOWED_SCOPES !== undefined) {
     options.allowedScopes = process.env.MS365_MCP_ALLOWED_SCOPES;
   }
@@ -518,17 +505,17 @@ export function parseArgs(): CommandOptions {
       process.exit(1);
     }
   }
-  if (options.disabledTools) {
+  // Collapse the exclusions into the final inclusion filter used by every consumer.
+  const excludeToolsFile = process.env.EXCLUDE_TOOLS_FILE || options.excludeToolsFile;
+  if (typeof excludeToolsFile === 'string') {
     try {
-      new RegExp(options.disabledTools, 'i');
-    } catch {
-      console.error(
-        `Error: invalid --disabled-tools-file regex pattern: "${options.disabledTools}". ` +
-          'Refusing to start without the requested exclusions.'
-      );
+      options.enabledTools = readExcludeToolsFromFile(excludeToolsFile, options.enabledTools);
+    } catch (error) {
+      console.error(`Error: ${(error as Error).message}`);
       process.exit(1);
     }
   }
+  delete options.excludeToolsFile;
 
   if (process.env.MS365_MCP_ORG_MODE === 'true' || process.env.MS365_MCP_ORG_MODE === '1') {
     options.orgMode = true;

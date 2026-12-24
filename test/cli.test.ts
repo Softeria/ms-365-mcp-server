@@ -66,7 +66,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
-    delete process.env.DISABLED_TOOLS_FILE;
+    delete process.env.EXCLUDE_TOOLS_FILE;
     delete process.env.MS365_MCP_NO_DELETE;
   });
 
@@ -86,7 +86,7 @@ describe('CLI Module', () => {
     delete process.env.MS365_MCP_DEFAULT_TIMEZONE;
     delete process.env.ENABLED_TOOLS;
     delete process.env.ENABLED_TOOLS_FILE;
-    delete process.env.DISABLED_TOOLS_FILE;
+    delete process.env.EXCLUDE_TOOLS_FILE;
   });
 
   describe('--no-delete', () => {
@@ -857,50 +857,80 @@ describe('CLI Module', () => {
       expect(process.exit).toHaveBeenCalledWith(1);
     });
 
-    it('loads an independent exclusion file, including when an inclusion preset is set', () => {
+    it('folds exclusions into the final inclusion filter even when a preset is set', () => {
       const path = writeToolsFile('# Exclusions\n^send-mail$\n\n^delete-mail-folder$\n');
-      commanderMocks.mockCommand.opts.mockReturnValue({ disabledToolsFile: path, preset: 'mail' });
-      const { enabledTools, disabledTools } = parseArgs();
-      expect(allows(enabledTools, 'send-mail')).toBe(true);
-      expect(disabledTools).toBe('^send-mail$|^delete-mail-folder$');
-      expect(new RegExp(disabledTools!, 'i').test('SEND-MAIL')).toBe(true);
+      commanderMocks.mockCommand.opts.mockReturnValue({ excludeToolsFile: path, preset: 'mail' });
+      const { enabledTools, excludeToolsFile } = parseArgs();
+      expect(excludeToolsFile).toBeUndefined();
+      expect(allows(enabledTools, 'SEND-MAIL')).toBe(false);
+      expect(allows(enabledTools, 'delete-mail-folder')).toBe(false);
+      expect(allows(enabledTools, 'list-mail-messages')).toBe(true);
+      expect(allows(enabledTools, 'list-drives')).toBe(false);
     });
 
-    it('uses DISABLED_TOOLS_FILE in preference to the CLI exclusion file', () => {
-      process.env.DISABLED_TOOLS_FILE = writeToolsFile('^send-mail$\n');
+    it('uses EXCLUDE_TOOLS_FILE in preference to the CLI exclusion file', () => {
+      process.env.EXCLUDE_TOOLS_FILE = writeToolsFile('^send-mail$\n');
       process.env.ENABLED_TOOLS = 'mail';
       commanderMocks.mockCommand.opts.mockReturnValue({
-        disabledToolsFile: writeToolsFile('^delete-mail-message$\n'),
+        excludeToolsFile: writeToolsFile('^delete-mail-message$\n'),
       });
-      const { enabledTools, disabledTools } = parseArgs();
-      expect(enabledTools).toBe('mail');
-      expect(disabledTools).toBe('^send-mail$');
+      const { enabledTools } = parseArgs();
+      expect(allows(enabledTools, 'send-mail')).toBe(false);
+      expect(allows(enabledTools, 'delete-mail-message')).toBe(true);
+      expect(allows(enabledTools, 'list-drives')).toBe(false);
+    });
+
+    it('ignores an empty EXCLUDE_TOOLS_FILE and retains the CLI exclusion file', () => {
+      process.env.EXCLUDE_TOOLS_FILE = '';
+      commanderMocks.mockCommand.opts.mockReturnValue({ enabledTools: 'mail' });
+      expect(parseArgs().enabledTools).toBe('mail');
+      expect(process.exit).not.toHaveBeenCalled();
+      commanderMocks.mockCommand.opts.mockReturnValue({
+        enabledTools: 'mail',
+        excludeToolsFile: writeToolsFile('^send-mail$\n'),
+      });
+      expect(allows(parseArgs().enabledTools, 'send-mail')).toBe(false);
+      expect(process.exit).not.toHaveBeenCalled();
     });
 
     it('treats a comment-only exclusion file as empty', () => {
       commanderMocks.mockCommand.opts.mockReturnValue({
-        disabledToolsFile: writeToolsFile('# Nothing excluded\n\n'),
+        enabledTools: 'mail',
+        excludeToolsFile: writeToolsFile('# Nothing excluded\n\n'),
       });
-      expect(parseArgs().disabledTools).toBe('');
+      expect(parseArgs().enabledTools).toBe('mail');
     });
 
     it('refuses a missing or invalid exclusion file', () => {
-      commanderMocks.mockCommand.opts.mockReturnValue({ disabledToolsFile: '/no/such/tools.txt' });
+      commanderMocks.mockCommand.opts.mockReturnValue({ excludeToolsFile: '/no/such/tools.txt' });
       parseArgs();
       expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('could not read disabled tools file')
+        expect.stringContaining('could not read exclude tools file')
       );
       expect(process.exit).toHaveBeenCalledWith(1);
 
       vi.clearAllMocks();
       commanderMocks.mockCommand.opts.mockReturnValue({
-        disabledToolsFile: writeToolsFile('[invalid'),
+        excludeToolsFile: writeToolsFile('[invalid'),
       });
       parseArgs();
       expect(console.error).toHaveBeenCalledWith(
-        expect.stringContaining('invalid --disabled-tools-file regex pattern')
+        expect.stringContaining('invalid --exclude-tools-file regex pattern')
       );
       expect(process.exit).toHaveBeenCalledWith(1);
     });
+
+    it.each(['^send-mial$', '^send-mail$ # no sending'])(
+      'fails startup when an individual exclusion matches no known tool: %s',
+      (pattern) => {
+        commanderMocks.mockCommand.opts.mockReturnValue({
+          excludeToolsFile: writeToolsFile(`^list-drives$\n${pattern}\n`),
+        });
+        parseArgs();
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining('matches no tools'));
+        expect(console.error).toHaveBeenCalledWith(expect.stringContaining(pattern));
+        expect(process.exit).toHaveBeenCalledWith(1);
+      }
+    );
   });
 });

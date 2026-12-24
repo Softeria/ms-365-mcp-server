@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { GraphClient } from '../src/graph-client.js';
 import { registerDiscoveryTools, registerGraphTools } from '../src/graph-tools.js';
 import type { GraphToolRegistrationOptions } from '../src/graph-tools.js';
+import { applyToolExclusions } from '../src/lib/enabled-tools-file.js';
 
 vi.mock('../src/logger.js', () => ({ default: { info: vi.fn(), warn: vi.fn(), error: vi.fn() } }));
 const clients: Client[] = [];
@@ -105,8 +106,7 @@ describe('hybrid discovery', () => {
         {
           orgMode: true,
           httpMode: true,
-          enabledTools: filter,
-          disabledTools: '^SEND-mail$|^download-bytes$',
+          enabledTools: applyToolExclusions(filter, '^SEND-mail$\n^download-bytes$'),
           eagerTools:
             mode === 'hybrid' ? ['send-mail', 'download-bytes', 'list-mail-messages'] : [],
         },
@@ -156,7 +156,9 @@ describe('hybrid discovery', () => {
   );
 
   it('supports exclusions without an inclusion filter', async () => {
-    const { client, graphRequest } = await connect({ disabledTools: '^send-mail$' });
+    const { client, graphRequest } = await connect({
+      enabledTools: applyToolExclusions(undefined, '^send-mail$'),
+    });
     const schema = await client.callTool({
       name: 'get-tool-schema',
       arguments: { tool_name: 'list-mail-messages' },
