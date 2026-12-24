@@ -698,7 +698,7 @@ class GraphClient {
       ...options.headers,
     };
 
-    return fetchWithResilience(
+    const response = await fetchWithResilience(
       url,
       {
         method,
@@ -709,6 +709,20 @@ class GraphClient {
       loadResilienceConfig(),
       getSharedBreaker()
     );
+
+    const context = getRequestTokens();
+    if (context?.accessToken === accessToken) {
+      if (response.ok) {
+        context.graphAccepted = true;
+      } else if (
+        response.status === 401 &&
+        extractGraphErrorCode(await response.clone().text()) === 'InvalidAuthenticationToken'
+      ) {
+        context.tokenRejected = true;
+      }
+    }
+
+    return response;
   }
 
   private serializeData(data: unknown, outputFormat: 'json' | 'toon', pretty = false): string {
