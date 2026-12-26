@@ -1038,7 +1038,8 @@ The rule is: remove obvious junk, never cut or rewrite the message; anything
 ambiguous is kept. It removes runs of invisible padding characters, image
 placeholders (a bracketed address of an image file), and quoted reply history
 from its header down (a dated `On … wrote:`, also `>`-quoted, an Outlook
-`From:/Sent:` block, `-----Original Message-----`). Forwards keep the forwarded
+`From:/Sent:` block, a block with all of `From:/Date:/To:/Subject:`,
+`-----Original Message-----`). Forwards keep the forwarded
 content: a subject starting `FW:` / `Fwd:` or a localised prefix (`VS:`, `WG:`,
 `TR:`, `RV:`, `I:`, `ENC:`, …, also after tags such as `[EXTERNAL]`), or history
 directly under a `Forwarded message` / `Begin forwarded message:` marker. Links are kept:
