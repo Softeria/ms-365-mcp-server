@@ -59,19 +59,24 @@ function isReplyHeader(l: string): boolean {
   return QUOTE_START.some((r, k) => r.test(l) && (!DATED[k] || /\d/.test(l)));
 }
 const HEADER_FROM = /^\*?From:\*?\s+\S/i;
-const HEADER_NEXT = /^\*?(Sent|Date|To|Subject):\*?\s/i;
+// Only the subject may be empty: a reply to a mail without one still has the line.
+const HEADER_NEXT = /^\*?(?:(Sent|Date|To):\*?\s|(Subject):\*?(?:\s|$))/i;
 const SEPARATOR = /^_{10,}\s*$/; // Outlook's line above a From:/Sent: block
 
-// "From: ..." followed by at least two of Sent/Date/To/Subject: a quoted
-// message's header block.
+// "From: ..." followed by Sent and one of Date/To/Subject, or by all of Date, To
+// and Subject: a quoted message's header block. Bookings and web forms use some of
+// Date/To/Subject for their own content, so fewer than all three are kept.
 function isHeaderBlock(lines: string[], i: number): boolean {
   const l = lines[i]?.trim() ?? '';
   if (l.length > 2000 || !HEADER_FROM.test(l)) return false;
-  let headers = 0;
+  const found = new Set<string>();
   for (let j = i + 1; j < Math.min(lines.length, i + 6); j++) {
-    if (lines[j].length < 2000 && HEADER_NEXT.test(lines[j].trim())) headers++;
+    // Any length: a To line can name a whole distribution list.
+    const m = HEADER_NEXT.exec(lines[j].trim());
+    if (m) found.add((m[1] ?? m[2]).toLowerCase());
   }
-  return headers >= 2;
+  if (found.has('sent')) return found.size >= 2;
+  return found.has('date') && found.has('to') && found.has('subject');
 }
 // Gmail, Thunderbird and Apple Mail mark a forwarded message in the body; history
 // under such a marker is a forward even when the subject was edited.

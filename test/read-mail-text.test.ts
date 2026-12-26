@@ -35,6 +35,37 @@ describe('cleanMailText', () => {
     expect(cleanMailText('Fine.\n-----Original Message-----\nFrom: a\nold')).toBe('Fine.\n');
   });
 
+  it('keeps From/To/Date lines that are the content of the message', () => {
+    const transfer =
+      'Hi, your transfer is booked.\n\nFrom: Airport, Terminal 1\nTo: Hotel, Main Street 1\nDate: 12 May 2026, 14:30\n\nTotal due in cash: 80.\nReply before Friday to confirm.';
+    expect(cleanMailText(transfer)).toBe(transfer);
+    const leave =
+      'New leave request.\n\nFrom: 1 June\nTo: 5 June\nSubject: Annual leave\n\nPlease approve it by Monday.';
+    expect(cleanMailText(leave)).toBe(leave);
+    const form =
+      'New message from the contact form.\n\nFrom: Jane <jane@example.com>\nSubject: Opening hours\nDate: 12 May 2026\n\nAre you open on Sunday?';
+    expect(cleanMailText(form)).toBe(form);
+    const receipt =
+      'Your ticket.\n____________________\nFrom: Oslo\nTo: Bergen\nDate: 12 May 2026\n\nSeat 14A';
+    expect(cleanMailText(receipt)).toBe(receipt);
+  });
+
+  it('removes header blocks with Sent, or with all of Date, To and Subject', () => {
+    const recipients = 'someone@example.com; '.repeat(150);
+    for (const header of [
+      'From: P\nSent: Tue\nTo: J\nCc: K\nSubject: x',
+      'From: P\nTo: J\nSent: Tue\nSubject: x',
+      'From: P\nSent: Tue\nTo: J\nSubject:',
+      'From: P <p@example.com>\nDate: Tue\nTo: J\nCc: K\nSubject: x',
+      'From: P\nSubject: x\nDate: Tue\nTo: J',
+      '*From:* P\n*Date:* Tue\n*To:* J\n*Subject:* x',
+      'From: P\nDate: Tue\nTo: J\nSubject:',
+      `From: P\nDate: Tue\nTo: ${recipients}\nSubject: x`,
+    ]) {
+      expect(cleanMailText(`Reply.\n\n${header}\n\nold`), header.slice(0, 80)).toBe('Reply.\n\n');
+    }
+  });
+
   it('keeps a separator line that is not above a quoted header block', () => {
     // A ticket system's history and a receipt use the Outlook separator inside the message.
     const ticket =
