@@ -1241,7 +1241,7 @@ describe('graph-tools', () => {
       );
     });
 
-    it('omits target_resource when an ID path parameter is missing', async () => {
+    it('refuses a missing ID path parameter without a request or an audit event', async () => {
       const endpoint = makeEndpoint({
         alias: 'get-drive-item',
         path: '/drives/:driveId/items/:driveItemId',
@@ -1258,24 +1258,19 @@ describe('graph-tools', () => {
       mockEndpoints.push(endpoint);
       mockEndpointsJson = [config];
 
-      const graphClient = createMockGraphClient([
-        { content: [{ type: 'text', text: JSON.stringify({ id: 'item-2' }) }] },
-      ]);
+      const graphClient = createMockGraphClient();
       const server = createMockServer();
       const { registerGraphTools } = await loadModule();
       registerGraphTools(server as any, graphClient as any);
 
-      await server.tools.get('get-drive-item')!.handler({
+      const result = await server.tools.get('get-drive-item')!.handler({
         driveId: 'drive-1',
       });
 
-      const [payload] = auditLogMock.mock.calls[0];
-      expect(payload).toMatchObject({
-        event: 'tool.call',
-        tool: 'get-drive-item',
-        status: 'success',
-      });
-      expect(payload).not.toHaveProperty('target_resource');
+      expect(graphClient.graphRequest).not.toHaveBeenCalled();
+      expect(result.isError).toBe(true);
+      expect(result.content[0].text).toContain("'driveItemId'");
+      expect(auditLogMock).not.toHaveBeenCalled();
     });
 
     it('omits SharePoint path parameters from target_resource', async () => {

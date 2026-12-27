@@ -3597,6 +3597,10 @@ async function executeGraphTool(
     );
     const strayBodyFields: Record<string, unknown> = {};
     const unrecognizedParams: string[] = [];
+    // execute-tool does not check its parameters, so a path parameter can be missing (#906)
+    const missingPathParams = new Set(
+      parameterDefinitions.filter((p) => p.type === 'Path').map((p) => p.name)
+    );
     // Set when the caller's body was reshaped because it held a nested field (an itemBody)
     // rather than the entity itself - then the caller never wrote the entity, so flattened
     // siblings are still its intended fields even on PATCH (#731)
@@ -3710,6 +3714,7 @@ async function executeGraphTool(
             // to handle {message-id} (endpoints.json) and :messageId (generated client) formats
             // A function, so "$`" and "$'" in a raw value are not replacement patterns
             path = fillPathParam(path, names, encodedValue);
+            missingPathParams.delete(paramDef.name);
             break;
           }
 
@@ -3805,6 +3810,13 @@ async function executeGraphTool(
         availableTools
       );
       return unknownParametersError(tool.alias, unrecognizedParams, suggestedTool);
+    }
+
+    if (missingPathParams.size > 0) {
+      const quoted = [...missingPathParams].map((name) => `'${name}'`).join(', ');
+      return invalidPathParameter(
+        `Missing path parameter(s) ${quoted}. Check the tool schema for accepted parameters.`
+      );
     }
 
     // encodeURIComponent leaves "." alone and skipEncoding values go in raw, so a path
