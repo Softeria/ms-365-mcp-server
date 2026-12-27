@@ -1042,7 +1042,8 @@ from its header down (a dated `On … wrote:`, also `>`-quoted, an Outlook
 `-----Original Message-----`). Forwards keep the forwarded
 content: a subject starting `FW:` / `Fwd:` or a localised prefix (`VS:`, `WG:`,
 `TR:`, `RV:`, `I:`, `ENC:`, …, also after tags such as `[EXTERNAL]`), or history
-directly under a `Forwarded message` / `Begin forwarded message:` marker. Links are kept:
+directly under a `Forwarded message` / `Begin forwarded message:` marker. Replies
+written between or under `>`-quoted lines keep the quoted lines too. Links are kept:
 Safe Links, Proofpoint URL Defense and Google redirects are unwrapped to the real
 address, tracking parameters (`utm_*` and similar) are dropped, and only an
 address still longer than 300 characters (a tracking redirect) is shortened to
