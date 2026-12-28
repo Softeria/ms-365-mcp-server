@@ -553,6 +553,51 @@ describe('strict-params mode (issue #861)', () => {
     });
   });
 
+  describe('missing path parameters in execute-tool (issue #906)', () => {
+    const folderTool = 'list-shared-mailbox-folder-messages';
+
+    it.each([
+      ['a wrong name', 'get-mail-message', { id: 'msg-123' }, "'messageId'"],
+      ['one of two', folderTool, { 'user-id': 'colleague@example.com' }, "'mailFolderId'"],
+      ['no parameters', folderTool, {}, "'userId', 'mailFolderId'"],
+    ])('refuses %s without calling Graph', async (_label, tool_name, parameters, missing) => {
+      const { client, graphRequest } = await connectMcp(
+        { orgMode: true, enabledTools: toolFilter },
+        true
+      );
+
+      const result = await client.callTool({
+        name: 'execute-tool',
+        arguments: { tool_name, parameters },
+      });
+
+      expect(graphRequest).not.toHaveBeenCalled();
+      expect(result.isError).toBe(true);
+      expect(parseErrorText(result)).toEqual({
+        error: 'invalid_path_parameter',
+        message: `Missing path parameter(s) ${missing}. Check the tool schema for accepted parameters.`,
+      });
+    });
+
+    it('still reports a wrong name as unknown in strict mode', async () => {
+      const { client, graphRequest } = await connectMcp(
+        { orgMode: true, enabledTools: toolFilter, strictParams: true },
+        true
+      );
+
+      const result = await client.callTool({
+        name: 'execute-tool',
+        arguments: { tool_name: 'get-mail-message', parameters: { id: 'msg-123' } },
+      });
+
+      expect(graphRequest).not.toHaveBeenCalled();
+      expect(parseErrorText(result)).toMatchObject({
+        error: 'unknown_parameter',
+        parameters: ['id'],
+      });
+    });
+  });
+
   describe('MicrosoftGraphServer wiring across stdio and HTTP modes', () => {
     it.each([
       ['stdio', undefined],
