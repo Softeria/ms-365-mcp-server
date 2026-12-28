@@ -12,11 +12,13 @@
  * The rule is: remove obvious junk, never cut or rewrite the message itself;
  * anything ambiguous is kept. cleanMailText() removes runs of invisible padding
  * characters, image placeholders (a bracketed address of an image file), and
- * quoted reply history from its header down (forwards keep theirs). Links are kept: links wrapped by mail security or webmail
- * (Safe Links, Proofpoint URL Defense, Google's redirect) are unwrapped to the
- * real address and tracking parameters (utm_* and the like) are dropped; only
- * an address still longer than 300 characters, a tracking redirect, becomes a
- * ⟦link: domain⟧ marker naming the real host. Line endings become \n.
+ * quoted reply history from its header down (forwards keep theirs, and so do
+ * replies written between or under ">" lines). Links are kept: links wrapped by
+ * mail security or webmail (Safe Links, Proofpoint URL Defense, Google's
+ * redirect) are unwrapped to the real address and tracking parameters (utm_* and
+ * the like) are dropped; only an address still longer than 300 characters, a
+ * tracking redirect, becomes a ⟦link: domain⟧ marker naming the real host. Line
+ * endings become \n.
  * Signatures, footers, whitespace and everything else in the message are left
  * as they are.
  *
@@ -119,6 +121,17 @@ function quoteStart(lines: string[]): number {
     }
   }
   return -1;
+}
+
+// The history from its header at line q down holds more than the ">" lines the header
+// introduces: answers written between or under them, which are the message itself. A
+// signature or list footer below its separator line is not an answer.
+function hasInlineReply(lines: string[], q: number): boolean {
+  const rest = lines.slice(q + 1).map((l) => l.trim());
+  if (/wrote:$/i.test(rest[0] ?? '')) rest.shift(); // second line of a two-line header
+  const end = rest.findIndex((l) => /^(?:--|_{10,})$/.test(l));
+  const text = (end < 0 ? rest : rest.slice(0, end)).filter(Boolean);
+  return !!text[0]?.startsWith('>') && text.some((l) => !l.startsWith('>'));
 }
 
 const MARK_OPEN = '\u27e6';
@@ -291,7 +304,12 @@ export function cleanMailText(raw: string, opts: { keepQuoted?: boolean } = {}):
   let lines = t.split('\n');
   if (!opts.keepQuoted) {
     const q = quoteStart(lines);
-    if (q >= 0 && lines.slice(0, q).join('').trim() && !forwardMarkerAbove(lines, q)) {
+    if (
+      q >= 0 &&
+      lines.slice(0, q).join('').trim() &&
+      !forwardMarkerAbove(lines, q) &&
+      !hasInlineReply(lines, q)
+    ) {
       // The text up to the header, exactly: its last line break included.
       lines = lines.slice(0, q).concat('');
     }

@@ -90,6 +90,34 @@ describe('cleanMailText', () => {
     ).toBe('Top reply\n\n');
   });
 
+  it('keeps answers written between or under the quoted lines', () => {
+    const header = 'On Tue, 7 Oct 2026 at 10:00, Paul <paul@example.com> wrote:';
+    for (const message of [
+      `Hi Paul, answers below.\n\n${header}\n> Can you ship on Friday?\n\nNo, on Monday.\n\n> Is 4,000 still the price?\n\nIt is 4,600 now.`,
+      `Hi Paul,\n\n${header}\n\n> Can we sign today?\nPlease hold off.`,
+      'Hi,\n\nOn Tue, 7 Oct 2026 at 10:00, Paul Smith\n<paul@example.com> wrote:\n> Can we sign today?\n\nPlease hold off.',
+      'Hi,\n\n-----Original Message-----\n> From: Paul\n> Can we sign today?\n\nPlease hold off.',
+      'Hi,\n\n> On Sep 21, 2026, at 12:10 AM, J <j@x.example> wrote:\n>\n> Can we sign today?\n\nPlease hold off.',
+    ]) {
+      expect(cleanMailText(message)).toBe(message);
+    }
+  });
+
+  it('still removes history that is quoted throughout, or not marked with ">" from its start', () => {
+    for (const history of [
+      '> Can we meet?\n>\n> On Mon, 6 Oct 2026 at 9:00, J <j@example.com> wrote:\n>> Hello\n\n',
+      'Can we meet?\n\nOn Mon, 6 Oct 2026 at 9:00, J <j@example.com> wrote:\n> Hello\n\nPaul',
+      '> Can we meet?\n\n-- \nAnna Berg, Sales',
+      '> Can we meet?\n_______________________________________________\ndev mailing list',
+    ]) {
+      expect(
+        cleanMailText(
+          `Yes.\n\nOn Tue, 7 Oct 2026 at 10:00, Paul <p@example.com> wrote:\n${history}`
+        )
+      ).toBe('Yes.\n\n');
+    }
+  });
+
   it('recognises forwards in other languages and behind tags', () => {
     for (const subject of [
       'FW: x',
