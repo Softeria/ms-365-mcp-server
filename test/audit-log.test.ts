@@ -1,10 +1,51 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import {
   auditLog,
   getUserIdentityForAudit,
   isAuditLogEnabled,
   __testing,
 } from '../src/audit-log.js';
+
+describe('audit log filesystem behavior', () => {
+  it.each(['false', 'true'])('honors startup setting %s', (setting) => {
+    const root = mkdtempSync(join(tmpdir(), 'ms365-audit-'));
+    const logDir = join(root, 'logs');
+    const auditPath = join(logDir, 'audit.log');
+    try {
+      const source = `
+        import { auditLog } from './src/audit-log.ts';
+        auditLog({ event: 'tool.call', request_id: 'synthetic', tool: 'list-sites', status: 'success' });
+      `;
+      const child = spawnSync(
+        process.execPath,
+        ['--import', 'tsx', '--input-type=module', '--eval', source],
+        {
+          encoding: 'utf8',
+          env: { ...process.env, MS365_MCP_LOG_DIR: logDir, MS365_MCP_AUDIT_LOG: setting },
+          timeout: 10_000,
+        }
+      );
+      expect(child.error).toBeUndefined();
+      expect(child.status, child.stderr).toBe(0);
+      if (setting === 'false') {
+        expect(existsSync(logDir)).toBe(false);
+      } else {
+        const lines = readFileSync(auditPath, 'utf8').trimEnd().split('\n');
+        expect(lines).toHaveLength(1);
+        expect(JSON.parse(lines[0])).toMatchObject({
+          stream: 'audit',
+          message: { request_id: 'synthetic', status: 'success' },
+        });
+      }
+    } finally {
+      rmSync(root, { force: true, recursive: true });
+    }
+  });
+});
 
 /**
  * Tests for the structured JSON audit log.

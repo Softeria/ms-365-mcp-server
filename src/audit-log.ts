@@ -42,23 +42,7 @@ import os from 'os';
  * collected through a separate sink (sidecar, OpenTelemetry, etc.).
  */
 
-const logsDir =
-  process.env.MS365_MCP_LOG_DIR || path.join(os.homedir(), '.ms-365-mcp-server', 'logs');
-
 const FILE_MODE = 0o600;
-const auditLogPath = path.join(logsDir, 'audit.log');
-
-try {
-  if (!fs.existsSync(logsDir)) {
-    fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
-  }
-  if (fs.existsSync(auditLogPath)) {
-    fs.chmodSync(auditLogPath, FILE_MODE);
-  }
-} catch {
-  // Best-effort — log directory may be ephemeral (e.g. in containers); the
-  // Console transport below still reaches the platform log collector.
-}
 
 const auditLogger = winston.createLogger({
   level: 'info',
@@ -70,7 +54,25 @@ const auditLogger = winston.createLogger({
     service: 'ms-365-mcp-server',
     stream: 'audit',
   },
-  transports: [
+});
+
+function configureAuditTransports(): void {
+  const logsDir =
+    process.env.MS365_MCP_LOG_DIR || path.join(os.homedir(), '.ms-365-mcp-server', 'logs');
+  const auditLogPath = path.join(logsDir, 'audit.log');
+
+  try {
+    if (!fs.existsSync(logsDir)) {
+      fs.mkdirSync(logsDir, { recursive: true, mode: 0o700 });
+    }
+    if (fs.existsSync(auditLogPath)) {
+      fs.chmodSync(auditLogPath, FILE_MODE);
+    }
+  } catch {
+    // Best-effort — the Console transport can still reach the platform log collector.
+  }
+
+  auditLogger.add(
     new winston.transports.Console({
       // Route audit events to stderr so they don't collide with JSON-RPC on
       // stdout when this server runs in stdio mode. Container platforms
@@ -83,15 +85,17 @@ const auditLogger = winston.createLogger({
         process.env.SILENT === 'true' ||
         process.env.SILENT === '1' ||
         process.env.VITEST === 'true',
-    }),
+    })
+  );
+  auditLogger.add(
     // Not bounded like the diagnostic logs: this is the audit trail, so when old
     // records go is up to the operator.
     new winston.transports.File({
       filename: auditLogPath,
       options: { flags: 'a', mode: FILE_MODE },
-    }),
-  ],
-});
+    })
+  );
+}
 
 export type AuditStatus = 'success' | 'error' | 'denied';
 
@@ -126,6 +130,7 @@ export function isAuditLogEnabled(): boolean {
 
 export function auditLog(evt: AuditEvent): void {
   if (!isAuditLogEnabled()) return;
+  if (auditLogger.transports.length === 0) configureAuditTransports();
   auditLogger.info(evt);
 }
 
@@ -161,4 +166,4 @@ export function getUserIdentityForAudit(token?: string): string | undefined {
 }
 
 // Exported for tests.
-export const __testing = { auditLogger, auditLogPath };
+export const __testing = { auditLogger };
