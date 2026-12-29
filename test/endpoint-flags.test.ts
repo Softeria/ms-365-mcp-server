@@ -547,6 +547,54 @@ describe('per-tool behavior on the real tool surface', () => {
     expect(options?.headers).toMatchObject({ 'If-Match': '"file-etag,3"' });
   });
 
+  // A message has no eTag field or ETag header; its version is changeKey (#931)
+  it.each([
+    ['update-mail-message', {}],
+    ['update-shared-mailbox-message', { userId: 'shared@example.com' }],
+  ])('takes a changeKey as If-Match on %s', async (toolName, mailbox) => {
+    const tool = registered(toolName);
+    expect((tool.shape['If-Match'] as z.ZodType)?.description).toContain('changeKey');
+    const entry = buildToolsRegistry(false, true).get(toolName);
+    expect(entry).toBeDefined();
+    expect(
+      describeToolSchema(entry!.tool, entry!.config).parameters.find((p) => p.name === 'If-Match')
+    ).toMatchObject({ in: 'Header', required: false, schema: { type: 'string' } });
+
+    vi.mocked(graphClient.graphRequest).mockResolvedValueOnce({
+      content: [{ type: 'text', text: '{"error":"412 ErrorIrresolvableConflict"}' }],
+      isError: true,
+    });
+    const result = await tool.handler({
+      ...mailbox,
+      messageId: 'm1',
+      body: { subject: 'Updated' },
+      'If-Match': 'CQAAABYAAAstale',
+      confirm: true,
+    });
+
+    // The conflict reaches the caller; a retry with a newer key would overwrite the other edit
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toContain('ErrorIrresolvableConflict');
+    expect(graphClient.graphRequest).toHaveBeenCalledTimes(1);
+    const [, options] = vi.mocked(graphClient.graphRequest).mock.calls[0];
+    expect(options?.headers).toMatchObject({ 'If-Match': 'CQAAABYAAAstale' });
+    expect(JSON.parse(options?.body as string)).toEqual({ subject: 'Updated' });
+  });
+
+  // Some clients fill optional params with an empty value
+  it.each(['', null])('sends no If-Match header when it is %j', async (value) => {
+    const result = await registered('update-mail-message').handler({
+      messageId: 'm1',
+      body: { isRead: true },
+      'If-Match': value,
+      confirm: true,
+    });
+
+    expect(result.isError).toBeFalsy();
+    const [, options] = vi.mocked(graphClient.graphRequest).mock.calls[0];
+    expect(options?.headers).not.toHaveProperty('If-Match');
+  });
+
   it('sends no If-Match header on a file upload when none is given', async () => {
     await registered('upload-file-content').handler({
       driveId: 'drive-1',

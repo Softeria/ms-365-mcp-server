@@ -3779,7 +3779,10 @@ async function executeGraphTool(
       } else if (paramName.toLowerCase() === 'if-match' && config?.supportsIfMatch) {
         // Some generated operations omit this Graph-supported header. Expose it only on
         // configured endpoints and forward it through the same request header path.
-        headers['If-Match'] = `${paramValue}`;
+        // An empty value means unset, as for Accept above.
+        if (paramValue !== '' && paramValue != null) {
+          headers['If-Match'] = `${paramValue}`;
+        }
       } else if (
         bodyShape &&
         (hasOwn(bodyShape, paramName) || hasOwn(bodyShape, camelCaseParamName)) &&
