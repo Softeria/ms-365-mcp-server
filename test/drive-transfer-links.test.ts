@@ -177,6 +177,41 @@ describe('get-download-url for drive files', () => {
     const result = await tool.execute({ target: '/me/drive/items/I1' }, ctx(client));
     expect(parse(result).downloadUrl).toBe(GRAPH_URL);
   });
+
+  // #924: Microsoft is retiring the token in these URLs
+  it.each([
+    'https://contoso-my.sharepoint.com/personal/a/_layouts/15/download.aspx?UniqueId=1',
+    'https://contoso.sharepoint.com/_layouts/15/download.aspx?tempauth=',
+    'https://graph.microsoft.com/v1.0/drives/D1/items/I1/contentStream',
+    'https://graph.microsoft.com/v1.0/drives/D1/items/I1/content',
+    'https://graph.microsoft.us/v1.0/drives/D1/items/I1/content',
+    'https://microsoftgraph.chinacloudapi.cn/v1.0/drives/D1/items/I1/content',
+  ])('points at the byte tools instead of returning a dead link: %s', async (url) => {
+    resetAttachmentMinting();
+    const client = driveClient({ name: 'report.pdf', '@microsoft.graph.downloadUrl': url });
+    const result = await tool.execute({ target: '/me/drive/items/I1' }, ctx(client));
+    expect(result.isError).toBe(true);
+    expect(parse(result).downloadUrl).toBeUndefined();
+    expect(parse(result).error).toMatch(/download-bytes.*\/me\/drive\/items\/I1\/content/);
+  });
+
+  it('still returns a link of another shape, such as consumer OneDrive', async () => {
+    resetAttachmentMinting();
+    const url = 'https://public.bn.files.1drv.com/y4mTOKEN';
+    const client = driveClient({ name: 'a.pdf', '@microsoft.graph.downloadUrl': url });
+    const result = await tool.execute({ target: '/me/drive/items/I1' }, ctx(client));
+    expect(parse(result).downloadUrl).toBe(url);
+  });
+
+  it('mints as usual when the Graph URL has no token', async () => {
+    const client = driveClient({
+      id: 'I1',
+      name: 'report.pdf',
+      '@microsoft.graph.downloadUrl': 'https://contoso.sharepoint.com/_layouts/15/download.aspx',
+    });
+    const result = await tool.execute({ target: '/me/drive/items/I1' }, ctx(client));
+    expect(parse(result).downloadUrl).toMatch(/^https:\/\/relay\.example\//);
+  });
 });
 
 describe('get-upload-url for drive folders', () => {
@@ -463,15 +498,9 @@ describe('PUT /attachment with a drive upload ticket', () => {
     getGraphClient: () => graphClient as never,
     authManager: authManager as never,
   });
-  let originalFetch: typeof global.fetch;
 
   beforeEach(() => {
     graphClient.makeRequest.mockReset();
-    originalFetch = global.fetch;
-  });
-
-  afterEach(() => {
-    global.fetch = originalFetch;
   });
 
   function mintDrive(conflictBehavior: 'fail' | 'replace' | 'rename' = 'fail') {
@@ -482,19 +511,22 @@ describe('PUT /attachment with a drive upload ticket', () => {
     }).id;
   }
 
-  it('creates the file through an upload session, in chunks, and returns the driveItem', async () => {
+  async function drain(body: Buffer | AsyncIterable<Buffer>): Promise<Buffer> {
+    if (Buffer.isBuffer(body)) return body;
+    const chunks: Buffer[] = [];
+    for await (const chunk of body) chunks.push(chunk);
+    return Buffer.concat(chunks);
+  }
+
+  it('streams a large file to Graph in one PUT and returns the driveItem', async () => {
     const size = CHUNK + 1000;
-    graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    const puts: Array<{ range: string; auth?: string }> = [];
-    global.fetch = vi.fn(async (_url: unknown, init: { headers: Record<string, string> }) => {
-      puts.push({ range: init.headers['Content-Range'], auth: init.headers['Authorization'] });
-      const done = puts.length === 2;
-      return {
-        status: done ? 201 : 202,
-        json: async () =>
-          done ? { id: 'NEW', name: 'big report.pdf', size, webUrl: 'https://x/y' } : {},
-      } as Response;
-    }) as never;
+    let received: Buffer | undefined;
+    graphClient.makeRequest.mockImplementation(async (_path, options) => {
+      if (!options.method) return { id: 'FOLDER' };
+      expect(Buffer.isBuffer(options.body)).toBe(false);
+      received = await drain(options.body);
+      return { id: 'NEW', name: 'big report.pdf', size, webUrl: 'https://x/y' };
+    });
 
     const handler = createAttachmentUploadHandler(deps());
     const res = makeRes();
@@ -508,45 +540,38 @@ describe('PUT /attachment with a drive upload ticket', () => {
       id: 'NEW',
       webUrl: 'https://x/y',
     });
-    const [sessionPath, options] = graphClient.makeRequest.mock.calls[0];
-    expect(sessionPath).toBe(`${FOLDER}:/big%20report.pdf:/createUploadSession`);
-    expect(options.method).toBe('POST');
-    expect(options.accessToken).toBe('SERVER_OWN_TOKEN');
-    expect(JSON.parse(options.body)).toEqual({
-      item: { '@microsoft.graph.conflictBehavior': 'rename', name: 'big report.pdf' },
-    });
-    // Graph's upload URL is pre-authenticated; sending the token there can 401.
-    expect(puts).toEqual([
-      { range: `bytes 0-${CHUNK - 1}/${size}`, auth: undefined },
-      { range: `bytes ${CHUNK}-${size - 1}/${size}`, auth: undefined },
+    expect(received?.equals(Buffer.alloc(size, 7))).toBe(true);
+    // First a request that can be retried, as the stream cannot
+    expect(graphClient.makeRequest.mock.calls[0]).toEqual([
+      `${FOLDER}?$select=id`,
+      { accessToken: 'SERVER_OWN_TOKEN' },
     ]);
+    expect(graphClient.makeRequest).toHaveBeenCalledTimes(2);
+    const [path, options] = graphClient.makeRequest.mock.calls[1];
+    expect(path).toBe(
+      `${FOLDER}:/big%20report.pdf:/content?@microsoft.graph.conflictBehavior=rename`
+    );
+    expect(options).toMatchObject({
+      method: 'PUT',
+      accessToken: 'SERVER_OWN_TOKEN',
+      retryThrottledOnly: true,
+      headers: { 'Content-Length': String(size) },
+    });
   });
 
-  it('uses an upload session for a small file too, in one chunk', async () => {
-    graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    global.fetch = vi.fn(async () => ({
-      status: 201,
-      json: async () => ({ id: 'SMALL' }),
-    })) as never;
+  it('holds a small file, so that a throttled PUT can be sent again', async () => {
+    graphClient.makeRequest.mockResolvedValue({ id: 'SMALL' });
     const handler = createAttachmentUploadHandler(deps());
     const res = makeRes();
     await handler(makeReq(Buffer.from('hello'), mintDrive()), res as never);
     expect(res.statusCode).toBe(201);
     expect(res.jsonBody).toMatchObject({ id: 'SMALL', size: 5 });
-    expect(graphClient.makeRequest.mock.calls[0][0]).toMatch(/:\/createUploadSession$/);
+    const [path, options] = graphClient.makeRequest.mock.calls[0];
+    expect(path).toMatch(/:\/content\?@microsoft\.graph\.conflictBehavior=fail$/);
+    expect(options.body).toEqual(Buffer.from('hello'));
   });
 
   it('answers 409 when the name is taken and conflictBehavior is fail', async () => {
-    graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    global.fetch = vi.fn(async () => ({ status: 409, json: async () => ({}) })) as never;
-    const handler = createAttachmentUploadHandler(deps());
-    const res = makeRes();
-    await handler(makeReq(Buffer.from('hello'), mintDrive()), res as never);
-    expect(res.statusCode).toBe(409);
-    expect(String(res.textBody)).toMatch(/conflictBehavior/);
-  });
-
-  it('answers 409 when Graph refuses the session itself over the name', async () => {
     graphClient.makeRequest.mockRejectedValue(
       Object.assign(new Error('Microsoft Graph API error: 409 Conflict - nameAlreadyExists'), {
         httpStatus: 409,
@@ -556,9 +581,10 @@ describe('PUT /attachment with a drive upload ticket', () => {
     const res = makeRes();
     await handler(makeReq(Buffer.from('hello'), mintDrive()), res as never);
     expect(res.statusCode).toBe(409);
+    expect(String(res.textBody)).toMatch(/conflictBehavior/);
   });
 
-  it('answers 502, not 409, for another session error, even one that mentions 409', async () => {
+  it('answers 502, not 409, for another error, even one that mentions 409', async () => {
     graphClient.makeRequest.mockRejectedValue(
       Object.assign(new Error('Microsoft Graph API error: 403 - item 409 is locked'), {
         httpStatus: 403,
@@ -570,43 +596,33 @@ describe('PUT /attachment with a drive upload ticket', () => {
     expect(res.statusCode).toBe(502);
   });
 
-  it('fails, and cancels the session, when the last chunk does not commit the file', async () => {
-    graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    const calls: string[] = [];
-    global.fetch = vi.fn(async (_url: unknown, init: { method: string }) => {
-      calls.push(init.method);
-      return { status: 202, json: async () => ({ nextExpectedRanges: ['0-'] }) } as Response;
-    }) as never;
+  it('fails when Graph answers without a driveItem', async () => {
+    graphClient.makeRequest.mockResolvedValue({ message: 'OK!' });
     const handler = createAttachmentUploadHandler(deps());
     const res = makeRes();
     await handler(makeReq(Buffer.from('hello'), mintDrive()), res as never);
     expect(res.statusCode).toBe(502);
-    expect(calls).toEqual(['PUT', 'DELETE']);
   });
 
-  it('cancels the session when the source ends short', async () => {
-    graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    const calls: string[] = [];
-    global.fetch = vi.fn(async (_url: unknown, init: { method: string }) => {
-      calls.push(init.method);
-      return { status: 202, json: async () => ({}) } as Response;
-    }) as never;
-    const id = mintDrive();
-    const req = makeReq(Buffer.from('hello'), id) as unknown as Record<string, unknown>;
-    (req.headers as Record<string, string>)['content-length'] = '10';
+  it.each([
+    ['short', 1, 10],
+    ['short, streamed', CHUNK + 10, CHUNK + 20],
+    ['long, streamed', CHUNK + 20, CHUNK + 10],
+  ])('fails when the source is too %s', async (_what, actual, declared) => {
+    graphClient.makeRequest.mockImplementation(async (_path, options) => {
+      if (options.method) await drain(options.body);
+      return { id: 'BAD' };
+    });
+    const req = makeReq(Buffer.alloc(actual), mintDrive()) as unknown as Record<string, unknown>;
+    (req.headers as Record<string, string>)['content-length'] = String(declared);
     const handler = createAttachmentUploadHandler(deps());
     const res = makeRes();
     await handler(req as never, res as never);
     expect(res.statusCode).toBe(502);
-    expect(calls).toEqual(['PUT', 'DELETE']);
   });
 
   it('reports the name Graph chose when conflictBehavior is rename', async () => {
-    graphClient.makeRequest.mockResolvedValue({ uploadUrl: 'https://up.example/session' });
-    global.fetch = vi.fn(async () => ({
-      status: 201,
-      json: async () => ({ id: 'R1', name: 'big report 1.pdf', size: 5 }),
-    })) as never;
+    graphClient.makeRequest.mockResolvedValue({ id: 'R1', name: 'big report 1.pdf', size: 5 });
     const handler = createAttachmentUploadHandler(deps());
     const res = makeRes();
     await handler(makeReq(Buffer.from('hello'), mintDrive('rename')), res as never);

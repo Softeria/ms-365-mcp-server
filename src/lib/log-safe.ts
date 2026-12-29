@@ -152,6 +152,7 @@ const KNOWN_PATH_SEGMENTS = new Set([
   'getSchedule',
   'findMeetingTimes',
   'createUploadSession',
+  'contentStream',
   'invite',
   'permissions',
   'joinedTeams',

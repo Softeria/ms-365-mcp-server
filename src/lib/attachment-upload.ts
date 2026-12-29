@@ -30,16 +30,6 @@ export interface AttachmentUpload {
 /** Graph refused the upload because the folder already has a file with that name. */
 export class DriveNameConflictError extends Error {}
 
-/** An upload-session PUT answered with a status other than 200, 201 or 202. */
-class ChunkStatusError extends Error {
-  constructor(
-    message: string,
-    readonly status: number
-  ) {
-    super(message);
-  }
-}
-
 async function putChunk(
   uploadUrl: string,
   chunk: Buffer,
@@ -59,18 +49,14 @@ async function putChunk(
     body: chunk.buffer.slice(chunk.byteOffset, chunk.byteOffset + chunk.byteLength) as ArrayBuffer,
   });
   if (![200, 201, 202].includes(response.status)) {
-    throw new ChunkStatusError(
-      `Upload session chunk ${start}-${end} answered HTTP ${response.status}`,
-      response.status
-    );
+    throw new Error(`Upload session chunk ${start}-${end} answered HTTP ${response.status}`);
   }
   return response;
 }
 
 /**
  * Stream `source` to a Graph upload session in fixed chunks, so no more than one
- * chunk is held in memory. Returns the response to the last chunk, which for a
- * drive session carries the created driveItem.
+ * chunk is held in memory. Returns the response to the last chunk.
  */
 async function streamToSession(
   uploadUrl: string,
@@ -175,11 +161,23 @@ export interface DriveUploadResult {
   webUrl?: string;
 }
 
+/** Passes `source` through, failing it if it is not exactly `size` bytes long. */
+async function* exactly(source: AsyncIterable<Buffer>, size: number): AsyncGenerator<Buffer> {
+  let received = 0;
+  for await (const chunk of source) {
+    received += chunk.length;
+    if (received > size) throw new Error(`Source is longer than the declared ${size} bytes`);
+    yield chunk;
+  }
+  if (received !== size) throw new Error(`Source ended before the declared ${size} bytes`);
+}
+
 /**
  * Write the bytes of `source` as a file named `upload.name` in the `upload.target`
- * folder. Always through an upload session, whatever the size: the session takes the
- * conflict behaviour in its body (a simple PUT would silently replace an existing
- * file), and its last chunk answers with the new driveItem.
+ * folder, with one PUT to Graph (which takes up to 250 MB that way). Not an upload
+ * session: its uploadUrl is on SharePoint, and once Microsoft stops putting a token in
+ * those URLs a PUT there needs a SharePoint token we do not have (#924). A PUT that is cut
+ * short creates nothing and leaves an existing file as it was.
  */
 export async function uploadToDrive(
   graphClient: GraphClient,
@@ -187,18 +185,34 @@ export async function uploadToDrive(
   source: AsyncIterable<Buffer>
 ): Promise<DriveUploadResult> {
   const { target, name, size, conflictBehavior, accessToken } = upload;
-  let session: UploadSessionResponse;
+  let body: Buffer | AsyncIterable<Buffer> = exactly(source, size);
+  if (size <= UPLOAD_CHUNK_BYTES) {
+    // Small enough to hold, so a throttled PUT can be sent again.
+    const chunks: Buffer[] = [];
+    for await (const chunk of body) chunks.push(chunk);
+    body = Buffer.concat(chunks);
+  } else {
+    // A stream cannot be sent again, so let a retriable request meet any throttling, and a
+    // bad folder or token, before the first byte is read.
+    await graphClient.makeRequest(`${target}?$select=id`, { accessToken });
+  }
+
+  let item: { id?: unknown; name?: unknown; size?: unknown; webUrl?: unknown } | undefined;
   try {
-    session = (await graphClient.makeRequest(
-      `${target}:/${encodeURIComponent(name)}:/createUploadSession`,
+    item = (await graphClient.makeRequest(
+      `${target}:/${encodeURIComponent(name)}:/content?@microsoft.graph.conflictBehavior=${conflictBehavior}`,
       {
-        method: 'POST',
+        method: 'PUT',
         accessToken,
-        body: JSON.stringify({
-          item: { '@microsoft.graph.conflictBehavior': conflictBehavior, name },
-        }),
+        headers: {
+          'Content-Type': 'application/octet-stream',
+          'Content-Length': String(size),
+        },
+        body,
+        // A PUT that landed but whose answer was lost would conflict with itself.
+        retryThrottledOnly: true,
       }
-    )) as UploadSessionResponse;
+    )) as typeof item;
   } catch (error) {
     // makeRequest throws a GraphApiError carrying httpStatus.
     if ((error as { httpStatus?: unknown }).httpStatus === 409) {
@@ -206,31 +220,11 @@ export async function uploadToDrive(
     }
     throw error;
   }
-  if (!session?.uploadUrl) throw new Error('Upload session returned no uploadUrl');
-  const uploadUrl = session.uploadUrl;
-
-  let item: { id?: unknown; name?: unknown; size?: unknown; webUrl?: unknown } | undefined;
-  try {
-    const last = await streamToSession(uploadUrl, size, source);
-    // 202 means Graph still waits for byte ranges; only 200/201 commit the file.
-    if (!last || (last.status !== 200 && last.status !== 201)) {
-      throw new Error(`Upload session did not complete (HTTP ${last?.status ?? 'none'})`);
-    }
-    item = (await last.json().catch(() => undefined)) as typeof item;
-    if (typeof item?.id !== 'string') throw new Error('Upload session returned no driveItem');
-  } catch (error) {
-    // The ticket is spent and nothing can resume this session, so drop its fragments now
-    // instead of leaving them until Graph expires the session.
-    await fetch(uploadUrl, { method: 'DELETE' }).catch(() => undefined);
-    if (error instanceof ChunkStatusError && error.status === 409) {
-      throw new DriveNameConflictError(error.message);
-    }
-    throw error;
-  }
+  if (typeof item?.id !== 'string') throw new Error('Upload returned no driveItem');
   return {
-    ...(typeof item?.id === 'string' && { id: item.id }),
-    ...(typeof item?.name === 'string' && { name: item.name }),
-    ...(typeof item?.size === 'number' && { size: item.size }),
-    ...(typeof item?.webUrl === 'string' && { webUrl: item.webUrl }),
+    id: item.id,
+    ...(typeof item.name === 'string' && { name: item.name }),
+    ...(typeof item.size === 'number' && { size: item.size }),
+    ...(typeof item.webUrl === 'string' && { webUrl: item.webUrl }),
   };
 }

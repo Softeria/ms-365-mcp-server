@@ -1568,7 +1568,7 @@ const UPLOAD_TARGET_ERROR =
   'target must be the attachments collection of a draft message or an event: /me/messages/{message-id}/attachments or /me/events/{event-id}/attachments (or /users/{user-id}/... for another mailbox).';
 
 // A OneDrive or SharePoint folder the uploaded file lands in: a drive's root or a folder
-// item, addressed by id. The server appends :/{name}:/createUploadSession itself.
+// item, addressed by id. The server appends :/{name}:/content itself.
 const DRIVE_UPLOAD_TARGET =
   /^(?:\/drives\/[^/]+|\/(?:me|users\/[^/]+|groups\/[^/]+|sites\/[^/]+)\/drive|\/(?:groups|sites)\/[^/]+\/drives\/[^/]+)\/(?:root|items\/[^/]+)$/;
 const UPLOAD_ANY_TARGET_ERROR = `${UPLOAD_TARGET_ERROR} Or a OneDrive/SharePoint folder: /me/drive/root, /me/drive/items/{folder-id}, /drives/{drive-id}/items/{folder-id} or /sites/{site-id}/drive/items/{folder-id}.`;
@@ -1601,6 +1601,30 @@ function isEncodable(value: string): boolean {
   }
 }
 
+/**
+ * Whether a driveItem's downloadUrl only works with a token. Microsoft is retiring the
+ * tempauth token in these URLs (#924): the property then holds a SharePoint URL without one,
+ * or a Graph URL (Microsoft announced /contentStream, live tests gave /content). Anything
+ * else passes, as consumer OneDrive has had other token-carrying URL shapes.
+ */
+function needsAuthorization(downloadUrl: string): boolean {
+  let url: URL;
+  try {
+    url = new URL(downloadUrl);
+  } catch {
+    return false;
+  }
+  const isGraph =
+    /^(?:(?:dod-)?graph\.microsoft\.(?:com|us)|microsoftgraph\.chinacloudapi\.cn)$/.test(
+      url.hostname
+    );
+  if (isGraph || url.pathname.endsWith('/contentStream')) return true;
+  const isSharePoint =
+    /\.sharepoint(?:-mil)?\.(?:com|us|cn)$/.test(url.hostname) ||
+    url.pathname.endsWith('/_layouts/15/download.aspx');
+  return isSharePoint && !url.searchParams.get('tempauth');
+}
+
 /** An empty or non-string contentId means a regular attachment. */
 function optionalContentId(value: unknown): string | undefined {
   return typeof value === 'string' && value.length > 0 ? value : undefined;
@@ -1626,7 +1650,7 @@ async function mintUploadUrl(
   if (!minting) {
     if (isDrive) {
       return uploadError(
-        'This server is not running with --enable-attachment-urls, so no upload URL can be minted. Upload small files with upload-file-content, or get a Graph upload URL with create-upload-session.'
+        'This server is not running with --enable-attachment-urls, so no upload URL can be minted. Upload the file with upload-file-content (up to 250 MB as base64), or get a Graph upload URL with create-upload-session, which only works without a SharePoint token while the tenant still issues pre-authenticated URLs.'
       );
     }
     const smallFileTool = target.includes('/events/')
@@ -3129,6 +3153,20 @@ export const UTILITY_TOOLS: readonly UtilityTool[] = [
               },
             ],
             isError: true,
+          };
+        }
+        if (downloadUrl && needsAuthorization(downloadUrl)) {
+          return {
+            content: [
+              {
+                type: 'text',
+                text: JSON.stringify({
+                  error: `This tenant no longer issues pre-authenticated download URLs, so there is no link that works without an Authorization header. Use download-bytes with target=${itemPath}/content, or for a large file download-bytes-to-file if this server has it.`,
+                }),
+              },
+            ],
+            isError: true,
+            _meta: response._meta,
           };
         }
         if (!downloadUrl) {

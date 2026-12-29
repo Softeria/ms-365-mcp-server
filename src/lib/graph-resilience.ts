@@ -47,6 +47,8 @@ export interface ResilienceConfig {
   circuitFailureThreshold: number;
   circuitCooldownMs: number;
   circuitDisabled: boolean;
+  /** Retry only 429, whatever the method: for a PUT that must not run twice. */
+  retryThrottledOnly?: boolean;
 }
 
 export function loadResilienceConfig(): ResilienceConfig {
@@ -234,7 +236,7 @@ export async function fetchWithResilience(
   }
 
   const method = (init?.method ?? 'GET').toString().toUpperCase();
-  const methodIsIdempotent = isMethodIdempotent(method);
+  const methodIsIdempotent = isMethodIdempotent(method) && !config.retryThrottledOnly;
 
   let attempt = 0;
   while (true) {
@@ -319,6 +321,68 @@ export async function fetchWithResilience(
     breaker.recordFailure();
     attempt += 1;
     await sleep(delayMs);
+  }
+}
+
+/**
+ * Send a request whose body is read from `source` as it goes out. A stream cannot be
+ * replayed, so nothing is retried. The caller sets the pace, so the timeout runs only while
+ * Graph is the one we wait for: to take a chunk, or to answer after the last one. For the
+ * same reason a connection lost halfway does not count against Graph in the breaker.
+ */
+export async function fetchStreamingBody(
+  url: string,
+  init: Omit<NonNullable<Parameters<typeof fetch>[1]>, 'body' | 'signal'>,
+  source: AsyncIterable<Uint8Array>,
+  config: ResilienceConfig,
+  breaker: CircuitBreaker
+): Promise<Response> {
+  const remainingCooldown = breaker.checkBeforeRequest();
+  if (remainingCooldown !== null) {
+    throw new CircuitOpenError(remainingCooldown);
+  }
+
+  const controller = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  let settled = false;
+  let bodySent = false;
+  let sourceFailure: { error: unknown } | undefined;
+  const waitForGraph = () => {
+    // Graph may answer before it has read the whole body
+    if (!settled) timer = setTimeout(() => controller.abort(), config.fetchTimeoutMs);
+  };
+  async function* body() {
+    try {
+      for await (const chunk of source) {
+        waitForGraph();
+        yield chunk;
+        clearTimeout(timer);
+      }
+    } catch (error) {
+      sourceFailure = { error };
+      throw error;
+    }
+    bodySent = true;
+    waitForGraph();
+  }
+
+  try {
+    const response = await fetch(url, {
+      ...init,
+      body: body(),
+      duplex: 'half',
+      signal: controller.signal,
+    } as unknown as Parameters<typeof fetch>[1]);
+    if (isRetriableStatus(response.status)) breaker.recordFailure();
+    else breaker.recordSuccess();
+    return response;
+  } catch (error) {
+    if (sourceFailure) throw sourceFailure.error;
+    if (bodySent || controller.signal.aborted) breaker.recordFailure();
+    throw error;
+  } finally {
+    settled = true;
+    clearTimeout(timer);
   }
 }
 

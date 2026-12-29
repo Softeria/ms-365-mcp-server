@@ -26,7 +26,7 @@
  */
 
 import type { Handler, Request, Response } from 'express';
-import { Readable } from 'node:stream';
+import { PassThrough, Readable } from 'node:stream';
 import { pipeline } from 'node:stream/promises';
 import logger from './logger.js';
 import { describeError, describeUrl } from './lib/log-safe.js';
@@ -270,9 +270,8 @@ export function createAttachmentHandler(deps: AttachmentRouteDeps): Handler {
 /**
  * Redeem an upload ticket: the request body is the file, and it becomes an
  * attachment in the ticket's target collection as the identity that minted
- * the ticket. Small files are POSTed inline; larger ones stream through a
- * Graph upload session in fixed chunks, so the server never holds more than
- * one chunk of a large file.
+ * the ticket, or a file in its target drive folder. Small files are sent in one
+ * piece; larger ones are streamed, so the server never holds a large file.
  */
 export function createAttachmentUploadHandler(deps: AttachmentRouteDeps): Handler {
   return async (req: Request, res: Response): Promise<void> => {
@@ -341,6 +340,15 @@ export function createAttachmentUploadHandler(deps: AttachmentRouteDeps): Handle
     res.setHeader('x-content-type-options', 'nosniff');
 
     if (ticket.drive) {
+      // Graph can answer before it has read the whole file, and fetch then keeps hold of its
+      // source. With a stream in between, the rest of the request can still be read, so that
+      // an uploader that sends everything before it looks at the answer does not hang.
+      const body = new PassThrough();
+      // The uploader can leave while nobody reads yet; without a listener that is a crash
+      body.on('error', () => undefined);
+      req.on('error', (error) => body.destroy(error));
+      if (req.destroyed) body.destroy(new Error('The uploader went away'));
+      else req.pipe(body);
       try {
         const item = await uploadToDrive(
           graphClient,
@@ -351,11 +359,16 @@ export function createAttachmentUploadHandler(deps: AttachmentRouteDeps): Handle
             conflictBehavior: ticket.drive.conflictBehavior,
             accessToken,
           },
-          req
+          body
         );
         res.status(201).json({ ok: true, name: ticket.name, size: declared, ...item });
       } catch (error) {
-        logger.error(`Drive upload failed for ${ticket.target}: ${(error as Error).message}`);
+        logger.error(
+          `Drive upload failed for ${describeUrl(ticket.target)}: ${describeError(error)}`
+        );
+        req.unpipe(body);
+        body.destroy();
+        req.resume();
         if (res.headersSent) return;
         if (error instanceof DriveNameConflictError) {
           res
