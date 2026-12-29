@@ -6,6 +6,7 @@ import type { AppSecrets } from './secrets.js';
 import { getGraphBaseUrl } from './cloud-config.js';
 import { getRequestTokens } from './request-context.js';
 import {
+  fetchStreamingBody,
   fetchWithResilience,
   getSharedBreaker,
   loadResilienceConfig,
@@ -60,7 +61,10 @@ export function isBinaryContentType(contentType: string): boolean {
 interface GraphRequestOptions {
   headers?: Record<string, string>;
   method?: string;
-  body?: string | Buffer | Uint8Array;
+  // An async iterable is streamed out as it is read, and never retried.
+  body?: string | Buffer | Uint8Array | AsyncIterable<Uint8Array>;
+  // Retry only 429: for a PUT that must not run twice, such as one that renames on conflict.
+  retryThrottledOnly?: boolean;
   rawResponse?: boolean;
   includeHeaders?: boolean;
   excludeResponse?: boolean;
@@ -89,6 +93,19 @@ interface GraphRequestOptions {
   acceptFallback?: AcceptFallback;
 
   [key: string]: unknown;
+}
+
+function isAsyncIterable(value: unknown): value is AsyncIterable<Uint8Array> {
+  return typeof value === 'object' && value !== null && Symbol.asyncIterator in value;
+}
+
+/** The /contentStream twin of a drive item's /content path, or undefined for any other path. */
+function driveContentStreamPath(endpoint: string): string | undefined {
+  const [path, query] = endpoint.split(/\?(.*)/s);
+  const isDriveContent =
+    path.endsWith(':/content') ||
+    /\/(?:driveItem|root|children\/[^/]+|items\/[^/]+(?:\/versions\/[^/]+)?)\/content$/.test(path);
+  return isDriveContent ? `${path}Stream${query ? `?${query}` : ''}` : undefined;
 }
 
 export interface AcceptFallback {
@@ -686,7 +703,11 @@ class GraphClient {
     // Signoff gate sits at the outbound chokepoint, keyed on method + path, so
     // every route to a message write - tool aliases, PATCH edits and $batch
     // sub-requests alike - passes through it.
-    const signedBody = applyMessageSignoffToRequest(method, endpoint, options.body);
+    // A streamed body is file bytes, never a message.
+    const stream = isAsyncIterable(options.body) ? options.body : undefined;
+    const signedBody = stream
+      ? undefined
+      : applyMessageSignoffToRequest(method, endpoint, options.body as string | Buffer | undefined);
     // Graph 400s the whole batch when a write sub-request carries a body with
     // no Content-Type, so fill it in rather than making every caller remember
     // it (#677). After the gate, which has to judge the caller's own payload.
@@ -698,17 +719,30 @@ class GraphClient {
       ...options.headers,
     };
 
-    const response = await fetchWithResilience(
-      url,
-      {
-        method,
-        headers,
-        // Node's fetch accepts Buffer/Uint8Array; TS BodyInit doesn't.
-        body: body as unknown as string,
-      },
-      loadResilienceConfig(),
-      getSharedBreaker()
-    );
+    const config = {
+      ...loadResilienceConfig(),
+      retryThrottledOnly: options.retryThrottledOnly,
+    };
+    const response = stream
+      ? await fetchStreamingBody(url, { method, headers }, stream, config, getSharedBreaker())
+      : await fetchWithResilience(
+          url,
+          {
+            method,
+            headers,
+            // Node's fetch accepts Buffer/Uint8Array; TS BodyInit doesn't.
+            body: body as unknown as string,
+          },
+          config,
+          getSharedBreaker()
+        );
+
+    if (method === 'GET' && response.status === 401 && response.redirected) {
+      const contentStream = driveContentStreamPath(endpoint);
+      if (contentStream) {
+        return this.retryWithContentStream(contentStream, accessToken, options, response);
+      }
+    }
 
     const context = getRequestTokens();
     if (context?.accessToken === accessToken) {
@@ -723,6 +757,29 @@ class GraphClient {
     }
 
     return response;
+  }
+
+  /**
+   * A drive item's /content redirects to a SharePoint URL that used to carry its own token.
+   * Microsoft is retiring those tokens (April 2027, and a tenant can turn them off already);
+   * without one SharePoint answers 401, whatever Graph token we hold (#924). /contentStream
+   * returns the same bytes from Graph itself. It is only the fallback because Learn documents
+   * it for beta alone, and it has no older versions and no ?format= conversion.
+   */
+  private async retryWithContentStream(
+    endpoint: string,
+    accessToken: string,
+    options: GraphRequestOptions,
+    refused: Response
+  ): Promise<Response> {
+    await refused.body?.cancel().catch(() => undefined);
+    logger.info('SharePoint refused the redirected download (401); retrying with /contentStream');
+    const retry = await this.performRequest(endpoint, accessToken, options);
+    if (retry.status !== 400 && retry.status !== 404) return retry;
+    throw new GraphApiError(
+      `SharePoint refused the download (401): this tenant no longer issues pre-authenticated download URLs, and Graph's /contentStream cannot serve this request either (HTTP ${retry.status} - ${await retry.text()}). Older file versions and ?format= conversions have no such stream; download the current file without format instead. Signing in again will not help.`,
+      401
+    );
   }
 
   private serializeData(data: unknown, outputFormat: 'json' | 'toon', pretty = false): string {
