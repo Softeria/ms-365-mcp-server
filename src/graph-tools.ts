@@ -1604,8 +1604,8 @@ function isEncodable(value: string): boolean {
 /**
  * Whether a driveItem's downloadUrl only works with a token. Microsoft is retiring the
  * tempauth token in these URLs (#924): the property then holds a SharePoint URL without one,
- * or a Graph /contentStream URL. Anything else passes, as consumer OneDrive has had other
- * token-carrying URL shapes.
+ * or a Graph URL (Microsoft announced /contentStream, live tests gave /content). Anything
+ * else passes, as consumer OneDrive has had other token-carrying URL shapes.
  */
 function needsAuthorization(downloadUrl: string): boolean {
   let url: URL;
@@ -1614,7 +1614,11 @@ function needsAuthorization(downloadUrl: string): boolean {
   } catch {
     return false;
   }
-  if (url.pathname.endsWith('/contentStream')) return true;
+  const isGraph =
+    /^(?:(?:dod-)?graph\.microsoft\.(?:com|us)|microsoftgraph\.chinacloudapi\.cn)$/.test(
+      url.hostname
+    );
+  if (isGraph || url.pathname.endsWith('/contentStream')) return true;
   const isSharePoint =
     /\.sharepoint(?:-mil)?\.(?:com|us|cn)$/.test(url.hostname) ||
     url.pathname.endsWith('/_layouts/15/download.aspx');

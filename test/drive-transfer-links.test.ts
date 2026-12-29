@@ -183,6 +183,9 @@ describe('get-download-url for drive files', () => {
     'https://contoso-my.sharepoint.com/personal/a/_layouts/15/download.aspx?UniqueId=1',
     'https://contoso.sharepoint.com/_layouts/15/download.aspx?tempauth=',
     'https://graph.microsoft.com/v1.0/drives/D1/items/I1/contentStream',
+    'https://graph.microsoft.com/v1.0/drives/D1/items/I1/content',
+    'https://graph.microsoft.us/v1.0/drives/D1/items/I1/content',
+    'https://microsoftgraph.chinacloudapi.cn/v1.0/drives/D1/items/I1/content',
   ])('points at the byte tools instead of returning a dead link: %s', async (url) => {
     resetAttachmentMinting();
     const client = driveClient({ name: 'report.pdf', '@microsoft.graph.downloadUrl': url });
