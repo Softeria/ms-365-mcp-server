@@ -184,7 +184,7 @@ export const CONFIRM_PARAM_DESCRIPTION =
   'When the gate is on, calls without confirm: true return { error: "confirmation_required" } without touching user data.';
 
 export const IF_MATCH_PARAM_DESCRIPTION =
-  'Optional ETag for a conditional write. Use the ETag from your last read of the same item (the eTag field, or the ETag response header when includeHeaders=true); if it is stale, Graph returns 412 and does not apply the change.';
+  'Optional ETag for a conditional write. Use the ETag from your last read of the same item (the eTag field, or the ETag response header when includeHeaders=true; for a mail message, only the changeKey field); if it is stale, Graph returns 412 and does not apply the change.';
 
 export function getTimezoneParamDescription(): string {
   const zone = getDefaultTimezone() ?? 'UTC';
