@@ -157,7 +157,7 @@
     "pathPattern": "/users/{user-id}/messages/{message-id}",
     "method": "patch",
     "toolName": "update-shared-mailbox-message",
-    "descriptionOverride": "Update a message in another user's mailbox or a shared mailbox — for example mark it read or unread (isRead), flag it (flag), change its categories or importance, or edit a draft's subject, body, or recipients. The user-id is the mailbox owner's ID or email address. When editing a draft, pass as If-Match the changeKey returned with the content you are editing from (when you created, read or last updated it), so that changes made since, for example in Outlook, are not overwritten. On 412, read the draft again and redo the edit on that version.",
+    "descriptionOverride": "Update a message in another user's mailbox or a shared mailbox — for example mark it read or unread (isRead), flag it (flag), change its categories or importance, or edit a draft's subject, body, or recipients. The user-id is the mailbox owner's ID or email address. When editing a draft, pass as If-Match the changeKey returned with the content you are editing from (when you created, read or last updated it), so that changes made since, for example in Outlook, are not overwritten. On 412, or without a changeKey, read the draft again with get-shared-mailbox-message and redo the edit on that version.",
     "supportsIfMatch": true,
     "presets": ["work"],
     "extraQueryParams": {
@@ -428,7 +428,7 @@
     "pathPattern": "/me/messages/{message-id}",
     "method": "patch",
     "toolName": "update-mail-message",
-    "descriptionOverride": "Update an existing Outlook email message by its message ID — for example mark it read or unread (isRead), flag it (flag), change its categories, importance, or edit a draft's subject, body, or recipients. When editing a draft, pass as If-Match the changeKey returned with the content you are editing from (when you created, read or last updated it), so that changes made since, for example in Outlook, are not overwritten. On 412, read the draft again and redo the edit on that version.",
+    "descriptionOverride": "Update an existing Outlook email message by its message ID — for example mark it read or unread (isRead), flag it (flag), change its categories, importance, or edit a draft's subject, body, or recipients. When editing a draft, pass as If-Match the changeKey returned with the content you are editing from (when you created, read or last updated it), so that changes made since, for example in Outlook, are not overwritten. On 412, or without a changeKey (read-mail-text returns none), read the draft again with get-mail-message and redo the edit on that version.",
     "supportsIfMatch": true,
     "presets": ["mail", "outlook", "personal"],
     "extraQueryParams": {

@@ -581,6 +581,20 @@ describe('per-tool behavior on the real tool surface', () => {
     expect(JSON.parse(options?.body as string)).toEqual({ subject: 'Updated' });
   });
 
+  // Some clients fill optional params with an empty value
+  it.each(['', null])('sends no If-Match header when it is %j', async (value) => {
+    const result = await registered('update-mail-message').handler({
+      messageId: 'm1',
+      body: { isRead: true },
+      'If-Match': value,
+      confirm: true,
+    });
+
+    expect(result.isError).toBeFalsy();
+    const [, options] = vi.mocked(graphClient.graphRequest).mock.calls[0];
+    expect(options?.headers).not.toHaveProperty('If-Match');
+  });
+
   it('sends no If-Match header on a file upload when none is given', async () => {
     await registered('upload-file-content').handler({
       driveId: 'drive-1',
