@@ -172,9 +172,9 @@ describe('Read-Only Mode', () => {
     expect(getSchedule.destructiveHint).toBe(false);
 
     // A regular POST (no readOnly flag) stays destructive.
-    const sendMail = annotationsFor('send-mail');
-    expect(sendMail.readOnlyHint).toBe(false);
-    expect(sendMail.destructiveHint).toBe(true);
+    const deleteMail = annotationsFor('delete-mail-message');
+    expect(deleteMail.readOnlyHint).toBe(false);
+    expect(deleteMail.destructiveHint).toBe(true);
   });
 
   it('should block PATCH and DELETE endpoints in read-only mode regardless of readOnly flag', () => {
